@@ -19,6 +19,12 @@ adb logcat -d -s PloomCheck:I
 
 Add `-e listen true` before the instrumentation component to listen for up to 100 seconds on the phone. This only registers an Android callback. It depends on indications already being enabled by the connected client. The probe logs lengths and comparison hashes, not raw payloads.
 
+## Live indications
+
+A local listener on the characteristic starting with 53654012 received five-byte notifications. In one observed cycle the third byte of type 0x31 progressed through 1, 2, 4 and 0. The last interval lasted about 300 seconds. A separate 0xF0 value incremented during the session. Its meaning is unconfirmed. The detector uses increments as supporting evidence and never treats each increment as a stick.
+
+When My Ploom resumed in the foreground, a series of historical records arrived. The sequence-like field and time offsets have no verified UTC conversion. The app ignores historical frames rather than assigning them to the day of receipt.
+
 ## Open questions
 
 - Test a bonded reconnect after closing the official client and compare across devices.

@@ -220,3 +220,71 @@ fun Export(history: List<Event>, devices: List<Device>, finish: (String) -> Unit
         option("json", "application/json")
     }
 }
+
+@Composable
+fun LogbookSettings(store: Store, close: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val file = context.destination()
+    val pending by remember { store.waiting() }.collectAsState(0)
+    var origin by remember {
+        mutableStateOf(if (file.exists()) file.useLines { it.firstOrNull().orEmpty() } else "")
+    }
+    var token by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Logbook") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(if (file.exists()) "未送信 $pending 件" else "連携すると過去の記録を含む喫煙時刻と訂正を送信します")
+                OutlinedTextField(
+                    origin,
+                    { origin = it.trim().trimEnd('/') },
+                    label = { Text("https://…") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    token,
+                    { token = it.trim() },
+                    label = { Text("書き込み用トークン") },
+                    singleLine = true,
+                    visualTransformation =
+                        androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                )
+                if (file.exists()) {
+                    TextButton({
+                        schedule(context)
+                        close()
+                    }) {
+                        Text("今すぐ同期")
+                    }
+                    TextButton({
+                        file.delete()
+                        val work = androidx.work.WorkManager.getInstance(context)
+                        work.cancelUniqueWork("logbook")
+                        work.cancelUniqueWork("logbook-retry")
+                        close()
+                    }) {
+                        Text("連携を解除")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                {
+                    scope.launch {
+                        file.writeText(origin + "\n" + token)
+                        store.resend()
+                        schedule(context)
+                        close()
+                    }
+                },
+                enabled = validOrigin(origin) && token.matches(Regex("[A-Za-z0-9._~-]{32,256}")),
+            ) {
+                Text("連携する")
+            }
+        },
+        dismissButton = { TextButton(close) { Text("閉じる") } },
+    )
+}

@@ -31,6 +31,14 @@ fun count(events: List<Event>, date: LocalDate, zone: ZoneId) =
 
 @Entity data class Device(@PrimaryKey val id: String, val name: String)
 
+@Entity
+data class Delivery(
+    @PrimaryKey val id: String,
+    val revision: Long,
+    val at: Long?,
+    val pending: Boolean,
+)
+
 @Dao
 interface Store {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun register(devices: List<Device>)
@@ -39,16 +47,54 @@ interface Store {
 
     @Query("SELECT * FROM Device ORDER BY name") fun devices(): Flow<List<Device>>
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun add(batch: List<Event>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(batch: List<Event>): List<Long>
+
+    @Query("SELECT * FROM Delivery WHERE pending=1 LIMIT 50") suspend fun pending(): List<Delivery>
+
+    @Query("SELECT count(*) FROM Delivery WHERE pending=1") fun waiting(): Flow<Int>
+
+    @Query("SELECT revision FROM Delivery WHERE id=:key") suspend fun revision(key: String): Long?
+
+    @Query("UPDATE Delivery SET pending=0 WHERE id=:key AND revision=:rev")
+    suspend fun ack(key: String, rev: Long)
+
+    @Query("UPDATE Delivery SET pending=1") suspend fun resend()
+
+    @Upsert suspend fun enqueue(row: Delivery)
+
+    suspend fun stage(event: Event, remove: Boolean = false) {
+        val at = if (remove || event.state != COUNTED) null else event.time / 1000
+        enqueue(Delivery(event.id, (revision(event.id) ?: 0L) + 1L, at, true))
+    }
+
+    @Transaction
+    suspend fun add(batch: List<Event>) {
+        insert(batch).forEachIndexed { i, k -> if (k != -1L) stage(batch[i]) }
+    }
+
+    @Transaction
+    suspend fun change(event: Event) {
+        if (edit(event) > 0) stage(event)
+    }
+
+    @Transaction
+    suspend fun delete(event: Event) {
+        if (remove(event) > 0) stage(event, true)
+    }
 
     @Upsert suspend fun save(device: Device)
 
-    @Delete suspend fun delete(event: Event)
+    @Delete suspend fun remove(event: Event): Int
 
-    @Update suspend fun change(event: Event)
+    @Update suspend fun edit(event: Event): Int
 }
 
-@Database(entities = [Event::class, Device::class], version = 1, exportSchema = false)
+@Database(
+    entities = [Event::class, Device::class, Delivery::class],
+    version = 2,
+    exportSchema = false,
+)
 abstract class DatabaseFile : RoomDatabase() {
     abstract fun store(): Store
 
@@ -63,6 +109,20 @@ abstract class DatabaseFile : RoomDatabase() {
                                     context.applicationContext,
                                     DatabaseFile::class.java,
                                     "counter.db",
+                                )
+                                .addMigrations(
+                                    object : androidx.room.migration.Migration(1, 2) {
+                                        override fun migrate(
+                                            db: androidx.sqlite.db.SupportSQLiteDatabase
+                                        ) {
+                                            db.execSQL(
+                                                "CREATE TABLE Delivery (id TEXT NOT NULL PRIMARY KEY, revision INTEGER NOT NULL, at INTEGER, pending INTEGER NOT NULL)"
+                                            )
+                                            db.execSQL(
+                                                "INSERT INTO Delivery SELECT id,1,time/1000,1 FROM Event WHERE state=1"
+                                            )
+                                        }
+                                    }
                                 )
                                 .build()
                                 .also { db = it }

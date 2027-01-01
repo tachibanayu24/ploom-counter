@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
 fun Dashboard() {
     val ctx = LocalContext.current
     val db = remember { DatabaseFile.open(ctx) }
+    LaunchedEffect(Unit) { schedule(ctx) }
     val history by remember { db.history() }.collectAsState(emptyList())
     val devices by remember { db.devices() }.collectAsState(emptyList())
     val scope = rememberCoroutineScope()
@@ -62,10 +63,18 @@ fun Dashboard() {
     var dialog by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<Event?>(null) }
     var notice by remember { mutableStateOf("") }
+    val live by LiveService.status.collectAsState()
+    val requestLive =
+        rememberLauncherForActivityResult(RequestPermission()) { granted ->
+            if (granted)
+                ctx.startForegroundService(android.content.Intent(ctx, LiveService::class.java))
+            else notice = "接続には付近のデバイスの権限が必要です"
+        }
     val colors = MaterialTheme.colorScheme
     fun update(block: suspend () -> Unit) {
         scope.launch {
             block()
+            schedule(ctx)
             Counter().updateAll(ctx)
             Square().updateAll(ctx)
         }
@@ -146,7 +155,11 @@ fun Dashboard() {
                     modifier = Modifier.fillMaxWidth().height(7.dp),
                 )
             Spacer(Modifier.height(18.dp))
-            Text("手動記録のみ", color = Color.White.copy(.8f), fontSize = 13.sp)
+            Text(
+                live?.let { "自動記録 β · 接続 $it 台" } ?: "手動記録のみ",
+                color = Color.White.copy(.8f),
+                fontSize = 13.sp,
+            )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ dialog = "devices" }, Modifier.weight(1f)) {
@@ -288,7 +301,7 @@ fun Dashboard() {
             onDismissRequest = { dialog = "" },
             title = { Text("設定") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
                         limit,
                         { if (it.length <= 3 && it.all { c -> c in '0'..'9' }) limit = it },
@@ -297,6 +310,22 @@ fun Dashboard() {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                     Spacer(Modifier.height(20.dp))
+                    TextButton({
+                        dialog = ""
+                        if (live != null)
+                            ctx.stopService(android.content.Intent(ctx, LiveService::class.java))
+                        else if (
+                            devices.none {
+                                android.bluetooth.BluetoothAdapter.checkBluetoothAddress(it.id)
+                            }
+                        )
+                            dialog = "devices"
+                        else requestLive.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
+                    }) {
+                        Text(if (live == null) "自動記録を開始（β）" else "自動記録を停止")
+                    }
+                    Text("My Ploom接続中のみ。途中終了や重複の疑いがある記録は要確認になります。", fontSize = 12.sp)
+                    TextButton({ dialog = "logbook" }) { Text("Logbook連携") }
                     Export(history, devices) {
                         notice = it
                         dialog = ""
@@ -316,6 +345,7 @@ fun Dashboard() {
             dismissButton = { TextButton({ dialog = "" }) { Text("キャンセル") } },
         )
     }
+    if (dialog == "logbook") LogbookSettings(db) { dialog = "" }
     if (dialog == "devices")
         DeviceDialog(devices, entries, { dialog = "" }) { d ->
             scope.launch {
