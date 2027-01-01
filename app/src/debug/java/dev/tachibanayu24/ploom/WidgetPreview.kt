@@ -22,7 +22,10 @@ class WidgetPreview : Activity() {
             if (
                 !manager.bindAppWidgetIdIfAllowed(
                     id,
-                    ComponentName(this, CounterReceiver::class.java),
+                    ComponentName(
+                        this,
+                        if (width == 64) SquareReceiver::class.java else CounterReceiver::class.java,
+                    ),
                 )
             )
                 continue

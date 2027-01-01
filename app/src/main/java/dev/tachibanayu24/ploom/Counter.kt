@@ -20,7 +20,7 @@ fun Context.settings() = getSharedPreferences("settings", Context.MODE_PRIVATE)
 
 fun Context.limit() = settings().getInt("limit", 0)
 
-class CounterReceiver : GlanceAppWidgetReceiver() {
+open class CounterReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = Counter()
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -38,7 +38,7 @@ class CounterReceiver : GlanceAppWidgetReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                Counter().updateAll(context)
+                glanceAppWidget.updateAll(context)
             } finally {
                 pending.finish()
             }
@@ -46,7 +46,7 @@ class CounterReceiver : GlanceAppWidgetReceiver() {
     }
 }
 
-class Counter : GlanceAppWidget() {
+open class Counter(private val square: Boolean = false) : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -64,26 +64,34 @@ class Counter : GlanceAppWidget() {
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
             val num = count(events, LocalDate.now(), ZoneId.systemDefault())
+            val value =
+                if (events.none { it.date(ZoneId.systemDefault()) == LocalDate.now() }) "–"
+                else num.toString()
+            if (square) {
+                Tile(value, num, max)
+                return@provideContent
+            }
             val wide = LocalSize.current.width >= 100.dp
             val tint =
                 when {
-                    max == 0 -> ColorProvider(Color(context.getColor(android.R.color.system_accent1_200)))
+                    max == 0 ->
+                        ColorProvider(Color(context.getColor(android.R.color.system_accent1_200)))
                     num >= max -> ColorProvider(Color(0xffff9988))
                     num >= max * .8 -> ColorProvider(Color(0xffffca87))
-                    else -> ColorProvider(Color(context.getColor(android.R.color.system_accent1_200)))
+                    else ->
+                        ColorProvider(Color(context.getColor(android.R.color.system_accent1_200)))
                 }
             Column(
                 GlanceModifier.fillMaxSize()
-                    .background(ColorProvider(Color(context.getColor(android.R.color.system_neutral1_900))))
+                    .background(
+                        ColorProvider(Color(context.getColor(android.R.color.system_neutral1_900)))
+                    )
                     .cornerRadius(22.dp)
                     .clickable(actionStartActivity<MainActivity>())
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val value =
-                    if (events.none { it.date(ZoneId.systemDefault()) == LocalDate.now() }) "–"
-                    else num.toString()
                 Text(
                     if (wide && max > 0) "$value / $max" else value,
                     style =

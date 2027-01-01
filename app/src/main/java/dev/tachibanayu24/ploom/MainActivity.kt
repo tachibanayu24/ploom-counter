@@ -67,6 +67,7 @@ fun Dashboard() {
         scope.launch {
             block()
             Counter().updateAll(ctx)
+            Square().updateAll(ctx)
         }
     }
     fun select(id: String) {
