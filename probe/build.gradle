@@ -1,0 +1,6 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'dev.tachibanayu24.probe'
+    compileSdk 35
+    defaultConfig { minSdk 31; targetSdk 35 }
+}

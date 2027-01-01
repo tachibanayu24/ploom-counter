@@ -1,0 +1,3 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <instrumentation android:name=".ConnectedProbe" android:targetPackage="dev.tachibanayu24.probe"/>
+</manifest>
