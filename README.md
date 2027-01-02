@@ -62,7 +62,7 @@ Puff counts come from the nonzero time offsets in a complete device record. In o
 
 ### Recovery after disconnection
 
-After reconnecting, the app requests status and can ask an idle device for its oldest outstanding session. It never erases device records to advance the queue. More records may arrive while My Ploom syncs.
+The app reads puff data on its own and does not need My Ploom to be running. After each session, on reconnecting and every ten minutes, it asks an idle device how many session records are outstanding. If there are any, it reads the oldest one, saves it and then erases the device's outstanding session records. The device only ever returns the oldest record and its erase command clears all of them, so records beyond the oldest cannot be read. This happens when several sessions take place out of range of the phone. Erased records never reach My Ploom.
 
 The app uses the device clock to estimate start times. It considers complete records from the past 24 hours that started after you enabled automatic recording. It attaches puff times only when it finds one matching entry on the same device within 30 seconds of the start. Ambiguous matches wait for more evidence. [Clock assumptions and duplicate handling](docs/bluetooth.md#time-and-duplicates)
 

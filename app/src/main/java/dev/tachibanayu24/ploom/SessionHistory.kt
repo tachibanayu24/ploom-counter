@@ -31,6 +31,10 @@ data class Recovered(val event: Event) {
 // 時刻はデバイスごとに補正します。途中で切れた履歴や現在時刻の基準がない履歴は採用しません。
 internal class SessionHistory(private val device: String) {
     private var epoch: Long? = null
+
+    // 本体の時計を受信済みで、履歴の時刻を決められる状態です。
+    val timed
+        get() = epoch != null
     private var next = 0
     private var start = 0L
     private var duration = 0

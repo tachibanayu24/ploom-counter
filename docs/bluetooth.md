@@ -25,7 +25,16 @@ The state report `31` is contextual. In the first observed session it progressed
 
 In two observed cycles the eight `F0` steps occurred about −18, 0, 20, 34, 41, 45, 155 and 285 seconds relative to ready. The largest difference between corresponding offsets was 28 ms. They appear to track heating stages. We do not interpret those values as individual draws or use them to prove correct insertion.
 
-The foreground service subscribes to indications on bonded, registered devices and requests a status refresh. It waits for an idle device before requesting the oldest unacknowledged session when the official client has not started a transfer. It never sends an erase or acknowledgement command to advance the queue. My Ploom can transfer additional records when active. The debug probe above and the foreground service are separate clients.
+The foreground service subscribes to indications on bonded, registered devices. After subscribing, after each session and every ten minutes it sends `02 e3 00` to an idle device and resends it until the count report `35` arrives. When the session count is nonzero it sends `02 c1 00`, waits for the complete `36`–`3A` group, saves it and then sends `02 c4 00`. The debug probe above and the foreground service are separate clients.
+
+### Queue behaviour
+
+These points were observed on three units with firmware `M1.0014_G4` and differ from the community notes.
+
+- `02 e3 00` answers with `30`, `33`, `9F`, `3C` and `35`, and the whole burst arrives twice. `02 c1 00` answers with `36`–`3A` only.
+- `35` also arrives on its own right after a session ends.
+- `02 c1 00` always returns the oldest outstanding record. With a count of zero it still returns an old record, so the app does not send it then.
+- `02 c4 00` erases every outstanding session record, not only the one that was read. One unit went from 1875 to 0 and another from 2 to 0 after a single command. The charge count stayed at 100. Records beyond the oldest are therefore unreadable, and the app erases after every session to keep the queue at one. Earlier versions never erased, so a unit whose queue My Ploom had not cleared kept returning the same old record and new sessions showed no puff data.
 
 ### Device information
 
@@ -39,7 +48,7 @@ For each connection the app pairs a received `30` clock value with the phone tim
 
 An independent check used charge intervals. Three stored intervals lasted 27, 13 and 15 seconds. The matching live charger events were about 28, 13 and 14 seconds apart. Using the first interval as a clock reference placed the two known ready events within 16 seconds of the corresponding session timestamps. Across a longer time span that tolerance is unverified.
 
-Live records match by device and start time. A manual timestamp can fall anywhere during a session, and its chosen device may be wrong. Duplicate suppression allows a 30-second margin around a manual session. Attaching puff times is stricter. The app requires a single match on the same device within 30 seconds of the start. It keeps the existing timestamp, state and sync revision when it adds measurements. If the device record arrives first, the live result can confirm that same row without creating another entry. These operations use Room transactions. Repeated history is keyed by device, start counter and sequence candidate. No unmatched record increases the total automatically. A single read can expose only an old entry, so this cannot guarantee recovery after time away from the phone.
+Live records match by device and start time. A manual timestamp can fall anywhere during a session, and its chosen device may be wrong. Duplicate suppression allows a 30-second margin around a manual session. Attaching puff times is stricter. The app requires a single match on the same device within 30 seconds of the start. It keeps the existing timestamp, state and sync revision when it adds measurements. If the device record arrives first, the live result can confirm that same row without creating another entry. These operations use Room transactions. Repeated history is keyed by device, start counter and sequence candidate. No unmatched record increases the total automatically. Only the oldest outstanding record is readable, so this cannot guarantee recovery after time away from the phone.
 
 ## Open questions
 
