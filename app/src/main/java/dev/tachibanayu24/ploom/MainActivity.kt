@@ -198,7 +198,7 @@ fun Dashboard() {
                     if (day != today) TextButton({ pick(today) }) { Text("今日") }
                     Action(Glyph.Settings, "設定") { page = Page.SETTINGS }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
@@ -381,7 +381,7 @@ private fun Records(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .clickable { edit(e) }
-                .heightIn(min = 66.dp)
+                .heightIn(min = 58.dp)
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -404,6 +404,7 @@ private fun Records(
                 REVIEW -> Text("要確認", color = warning, fontSize = 14.sp)
                 EXCLUDED -> Text("除外", color = dim, fontSize = 14.sp)
                 else -> {
+                    e.draws?.let { Text("吸引 ${it.size}回", color = accent, fontSize = 14.sp) }
                     val automatic = e.automatic
                     Icon(
                         if (automatic) Glyph.Bluetooth else Glyph.Edit,

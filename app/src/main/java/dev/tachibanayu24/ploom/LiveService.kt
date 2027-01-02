@@ -15,6 +15,8 @@ class LiveService : Service() {
     companion object {
         val status = MutableStateFlow<Map<String, DeviceStatus>?>(null)
         private val cccd = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        private val hardware = UUID.fromString("00002a27-0000-1000-8000-00805f9b34fb")
+        private val software = UUID.fromString("00002a28-0000-1000-8000-00805f9b34fb")
         private val requests = UUID.fromString("53654011-a391-4a65-83fa-bc58084aca28")
         private val channel = UUID.fromString("53654012-a391-4a65-83fa-bc58084aca28")
     }
@@ -100,6 +102,9 @@ class LiveService : Service() {
         val history = SessionHistory(id)
         private var readPending = false
         private var seenHeader = false
+        private var finish: Finish? = null
+        private var firmware: String? = null
+        private val metadata = ArrayDeque(listOf(hardware, software))
 
         // 許可するのは状態の再通知と最古の未取得履歴の読み出しだけです。
         private fun request(g: BluetoothGatt, status: Boolean) {
@@ -127,10 +132,59 @@ class LiveService : Service() {
         }
 
         private fun show(g: BluetoothGatt) {
-            if (links[id] !== g || listening[id] == DeviceStatus(session.phase, session.battery))
-                return
-            listening[id] = DeviceStatus(session.phase, session.battery)
+            val state =
+                DeviceStatus(session.phase, session.battery, session.health, finish, firmware)
+            val old = listening[id]
+            if (links[id] !== g || old == state) return
+            listening[id] = state
+            saveInfo(id, state, old?.battery != state.battery)
             refresh()
+        }
+
+        // 先に通知を購読して状態を要求し、完了後に機器情報を1項目ずつ読みます。
+        private fun readNext(g: BluetoothGatt) {
+            while (metadata.isNotEmpty()) {
+                val uuid = metadata.removeFirst()
+                val c = g.services.firstNotNullOfOrNull { it.getCharacteristic(uuid) } ?: continue
+                if (g.readCharacteristic(c)) return
+            }
+        }
+
+        override fun onCharacteristicWrite(
+            g: BluetoothGatt,
+            c: BluetoothGattCharacteristic,
+            result: Int,
+        ) {
+            scope.launch { if (g === links[id] && c.uuid == requests) readNext(g) }
+        }
+
+        @Deprecated("Android 12")
+        override fun onCharacteristicRead(
+            g: BluetoothGatt,
+            c: BluetoothGattCharacteristic,
+            result: Int,
+        ) {
+            onCharacteristicRead(g, c, c.value?.clone() ?: byteArrayOf(), result)
+        }
+
+        override fun onCharacteristicRead(
+            g: BluetoothGatt,
+            c: BluetoothGattCharacteristic,
+            data: ByteArray,
+            result: Int,
+        ) {
+            scope.launch {
+                if (g !== links[id]) return@launch
+                if (result == BluetoothGatt.GATT_SUCCESS) {
+                    val value = data.toString(Charsets.US_ASCII).trimEnd(0.toChar())
+                    when (c.uuid) {
+                        hardware -> finish = finishOf(value)
+                        software -> firmware = firmwareOf(value)
+                    }
+                    show(g)
+                }
+                readNext(g)
+            }
         }
 
         override fun onConnectionStateChange(g: BluetoothGatt, result: Int, state: Int) {
@@ -214,11 +268,8 @@ class LiveService : Service() {
                 val recovered = history.accept(data, time)
                 val event = session.accept(data, time)
                 show(g)
-                if (
-                    recovered != null &&
-                        recovered.event.time >= settings().getLong("since", Long.MAX_VALUE)
-                )
-                    store.recover(recovered)
+                if (recovered != null)
+                    store.recover(recovered, settings().getLong("since", Long.MAX_VALUE))
                 if (event == null) return@launch
                 val overlap = overlaps(event, time, store.history().first())
                 store.add(listOf(if (overlap) event.copy(state = REVIEW) else event))

@@ -10,6 +10,9 @@ class LiveSession(private val device: String) {
     var battery: Int? = null
         private set
 
+    var health: Int? = null
+        private set
+
     val phase: Phase
         get() =
             when {
@@ -22,6 +25,10 @@ class LiveSession(private val device: String) {
     fun accept(bytes: ByteArray, now: Long): Event? {
         if (bytes.size < 3 || bytes[0].toInt() != bytes.size - 1) return null
         val value = bytes[2].toInt() and 255
+        if (bytes.size == 3 && bytes[1].toInt() == 0x33 && value <= 100) {
+            health = value
+            return null
+        }
         if (
             (bytes.size == 4 && bytes[1].toInt() == 0x3c ||
                 charging && bytes.size == 7 && bytes[1].toInt() == 0x34 && bytes[3].toInt() == 6) &&
@@ -58,7 +65,8 @@ class LiveSession(private val device: String) {
                         t - warm in 0..90000 &&
                         now - t in 290000..310000 &&
                         increments >= 2
-                return Event("live:$device:$t", device, t, if (ok) COUNTED else REVIEW)
+                val duration = ((now - t + 500) / 1000).takeIf { it in 1L..600L }?.toInt()
+                return Event("live:$device:$t", device, t, if (ok) COUNTED else REVIEW, duration)
             }
         }
         return null
@@ -80,4 +88,10 @@ fun overlaps(event: Event, end: Long, history: List<Event>) =
             it.time in event.time - 30000..end
     }
 
-data class DeviceStatus(val phase: Phase, val battery: Int?)
+data class DeviceStatus(
+    val phase: Phase,
+    val battery: Int?,
+    val health: Int? = null,
+    val finish: Finish? = null,
+    val firmware: String? = null,
+)

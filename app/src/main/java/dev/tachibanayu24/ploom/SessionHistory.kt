@@ -3,7 +3,22 @@ package dev.tachibanayu24.ploom
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-data class Recovered(val event: Event, val duration: Long, val puffs: Int) {
+data class Recovered(val event: Event) {
+    val duration
+        get() = requireNotNull(event.seconds) * 1000L
+
+    val puffs
+        get() = requireNotNull(event.draws).size
+
+    // 開始時刻とデバイスが一意に一致した場合だけ吸引時刻を補います。
+    fun target(near: List<Event>): Event? =
+        near.find { it.id == event.id }
+            ?: near.singleOrNull {
+                it.device == event.device &&
+                    !it.id.startsWith("ble:") &&
+                    kotlin.math.abs(it.time - event.time) <= 30000
+            }
+
     fun matches(other: Event): Boolean {
         if (other.automatic && other.device != event.device) return false
         if (other.id.startsWith("ble:")) return other.id == event.id
@@ -20,7 +35,7 @@ internal class SessionHistory(private val device: String) {
     private var start = 0L
     private var duration = 0
     private var number = 0L
-    private var puffs = 0
+    private val offsets = mutableListOf<Int>()
     private var last = 0
 
     fun accept(bytes: ByteArray, now: Long): Recovered? {
@@ -47,7 +62,7 @@ internal class SessionHistory(private val device: String) {
                 duration = short(6)
                 number = word(14)
                 last = 0
-                puffs = 0
+                offsets.clear()
             }
             in 0x37..0x39 ->
                 for (i in 2 until bytes.size step 2) {
@@ -58,7 +73,7 @@ internal class SessionHistory(private val device: String) {
                         return null
                     }
                     last = offset
-                    puffs++
+                    offsets.add(offset)
                 }
             0x3a -> {
                 next = 0
@@ -71,7 +86,9 @@ internal class SessionHistory(private val device: String) {
                 )
                     return null
                 val key = "ble:aura:$device:$start:$number"
-                return Recovered(Event(key, device, at, REVIEW), duration * 1000L, puffs)
+                return Recovered(
+                    Event(key, device, at, REVIEW, duration, offsets.joinToString(","))
+                )
             }
         }
         return null

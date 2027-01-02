@@ -89,39 +89,15 @@ fun DeviceDialog(
             )
         if (saved.isNotEmpty()) Rule()
         saved.forEach { d ->
-            val info = live?.get(d.id)
-            val phase = info?.phase
             val count = entries.count { it.device == d.id && it.state == COUNTED }
-            Row(
-                Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    if (phase != null) Glyph.BluetoothConnected else Glyph.Bluetooth,
-                    null,
-                    tint = if (phase != null) accent else dim,
-                )
-                Column(Modifier.weight(1f)) {
-                    Text(d.name, fontSize = 16.sp)
-                    val detail =
-                        if (!BluetoothAdapter.checkBluetoothAddress(d.id)) "手動記録"
-                        else
-                            listOfNotNull(
-                                    if (live != null) phase?.label ?: "未接続" else null,
-                                    info?.battery?.let { "$it%" },
-                                    d.id.takeLast(5),
-                                )
-                                .joinToString("  ·  ")
-                    Text(detail, fontSize = 13.sp, color = if (phase != null) accent else dim)
-                }
-                Text("$count 本", color = dim, fontSize = 14.sp)
-                Action(Glyph.Edit, "${d.name}の名前を変更") {
-                    label = d.name
-                    id = d.id
-                    editing = true
-                }
+            val rename = {
+                label = d.name
+                id = d.id
+                editing = true
             }
+            if (BluetoothAdapter.checkBluetoothAddress(d.id))
+                DeviceCard(d, live?.get(d.id), count, rename)
+            else Option(Glyph.Edit, d.name, "手動記録  ·  $count 本", tap = rename)
         }
         Rule()
         val pending = found.filterKeys { addr -> saved.none { it.id == addr } }
@@ -226,9 +202,20 @@ fun Export(history: List<Event>, devices: List<Device>, finish: (String) -> Unit
                                                         EXCLUDED -> "excluded"
                                                         else -> "review"
                                                     },
+                                                    e.seconds?.toString().orEmpty(),
+                                                    e.draws?.size?.toString().orEmpty(),
+                                                    e.puffTimes.orEmpty(),
                                                 )
                                             }
-                                        val fields = listOf("timestamp", "device", "state")
+                                        val fields =
+                                            listOf(
+                                                "timestamp",
+                                                "device",
+                                                "state",
+                                                "duration_seconds",
+                                                "puffs",
+                                                "puff_offsets_seconds",
+                                            )
                                         val text =
                                             if (format == "csv")
                                                 (listOf(fields) + data).joinToString("\r\n") { row

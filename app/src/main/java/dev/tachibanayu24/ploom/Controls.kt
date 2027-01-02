@@ -138,6 +138,7 @@ fun EditPanel(
             fontSize = 15.sp,
             color = dim,
         )
+        SessionSummary(event)
         if (event.state == REVIEW)
             Text("途中終了や重複の可能性があるため、本数に含めていません。", Modifier.padding(8.dp), color = warning)
         TimeOption(time) {
