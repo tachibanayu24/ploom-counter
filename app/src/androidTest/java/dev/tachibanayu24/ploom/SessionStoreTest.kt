@@ -108,4 +108,87 @@ class SessionStoreTest {
         assertEquals(listOf(5, 7), rows.first().draws)
         assertEquals(listOf(3), rows.last().draws)
     }
+
+    @Test
+    fun ambiguousArchiveCanBeMatchedAfterAnotherRecordArrives() = checkStore {
+        val second = live.copy(id = "live:A:130000", time = 130000)
+        add(listOf(live.copy(seconds = 8, state = REVIEW), second))
+        val ambiguous = Recovered(this@SessionStoreTest.history.event.copy(time = 125000))
+        recover(ambiguous, 0)
+        assertEquals(2, history().first().size)
+        assertNull(revision(ambiguous.event.id))
+        assertTrue(history().first().all { it.draws == null })
+        val first =
+            Recovered(
+                ambiguous.event.copy(
+                    id = "ble:aura:A:0:1",
+                    time = 99000,
+                    seconds = 8,
+                    puffTimes = "7",
+                )
+            )
+        recover(first, 0)
+        recover(ambiguous, 0)
+        val rows = history().first()
+        assertEquals(2, rows.size)
+        assertEquals(listOf(7), rows.last().draws)
+        assertEquals(listOf(4, 16, 40), rows.first().draws)
+    }
+
+    @Test
+    fun deletedArchiveStaysDeletedAfterLiveEnd() = checkStore {
+        recover(this@SessionStoreTest.history, 0)
+        delete(history().first().single())
+        val before = pending()
+        finishLive(live, 401000)
+        finishLive(live, 401000)
+        assertTrue(history().first().isEmpty())
+        assertEquals(before, pending())
+    }
+
+    @Test
+    fun correctedArchiveKeepsItsTimeAndStateAfterLiveEnd() = checkStore {
+        recover(this@SessionStoreTest.history, 0)
+        val corrected = history().first().single().copy(time = 55000, state = EXCLUDED)
+        change(corrected)
+        finishLive(live, 401000)
+        assertEquals(listOf(corrected), history().first())
+    }
+
+    @Test
+    fun delayedLiveResultIsAppliedWhenOnlyOneArchiveRemains() = checkStore {
+        val first =
+            Recovered(
+                this@SessionStoreTest.history.event.copy(time = 99000, seconds = 8, puffTimes = "5")
+            )
+        val second =
+            Recovered(
+                this@SessionStoreTest.history.event.copy(id = "ble:aura:A:1:3", time = 125000)
+            )
+        recover(first, 0)
+        recover(second, 0)
+        val completed = live.copy(id = "live:A:128000", time = 128000)
+        finishLive(completed, 429000)
+        assertEquals(2, history().first().size)
+        assertTrue(history().first().all { it.state == REVIEW })
+        finishLive(
+            live.copy(id = "live:A:94000", time = 94000, state = REVIEW, seconds = 8),
+            102000,
+        )
+        val events = history().first()
+        assertEquals(2, events.size)
+        assertEquals(COUNTED, events.first().state)
+        assertEquals(completed.time, events.first().time)
+        assertEquals(REVIEW, events.last().state)
+        assertEquals(1, pending().size)
+    }
+
+    @Test
+    fun unpairedHistoryExpiresWithoutSuccessfulMatch() = checkStore {
+        recover(this@SessionStoreTest.history, 0)
+        val later = 90000000L
+        finishLive(live.copy(id = "live:A:$later", time = later), later + 300000)
+        assertTrue(archives("A", 0, 200000).isEmpty())
+        assertEquals(2, history().first().size)
+    }
 }

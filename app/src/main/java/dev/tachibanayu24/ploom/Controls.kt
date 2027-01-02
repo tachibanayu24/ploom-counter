@@ -86,11 +86,7 @@ fun AddPanel(
     var time by rememberSaveable { mutableStateOf(initial) }
     var device by rememberSaveable { mutableStateOf(selected) }
     val future = time.toInstant() > Instant.now()
-    val duplicate =
-        entries[time.toLocalDate()].orEmpty().any {
-            it.state != EXCLUDED &&
-                kotlin.math.abs(it.time - time.toInstant().toEpochMilli()) < 60000
-        }
+    val duplicate = hasNearbyEntry(entries, time)
     Panel("${time.toLocalDate().title()} に追加", close) {
         TimeOption(time) { time = it }
         if (devices.isNotEmpty()) {
