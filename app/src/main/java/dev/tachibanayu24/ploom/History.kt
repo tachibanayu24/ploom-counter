@@ -9,13 +9,6 @@ const val COUNTED = 1
 const val EXCLUDED = 0
 const val REVIEW = 2
 
-fun classify(heated: Boolean, completed: Boolean?) =
-    when {
-        !heated -> EXCLUDED
-        completed == true -> COUNTED
-        else -> REVIEW
-    }
-
 @Entity
 data class Event(
     @PrimaryKey val id: String,
@@ -101,7 +94,7 @@ interface Store {
     @Query(
         "UPDATE Event SET seconds=:seconds, puffTimes=:times WHERE id=:key AND puffTimes IS NULL"
     )
-    suspend fun attach(key: String, seconds: Int, times: String)
+    suspend fun attach(key: String, seconds: Int, times: String): Int
 
     @Insert suspend fun link(pair: SessionLink)
 
@@ -136,11 +129,13 @@ interface Store {
 
     @Query("SELECT * FROM Event WHERE id=:id") suspend fun saved(id: String): Event?
 
+    // 戻り値は、ログに残す判断の結果です。
     @Transaction
-    suspend fun recover(record: Recovered, since: Long) {
+    suspend fun recover(record: Recovered, since: Long): String {
         val event = record.event
         expire(event.time - 86400000L)
-        if (event.time < since || revision(event.id) != null) return
+        if (event.time < since) return "before automatic recording was enabled"
+        if (revision(event.id) != null) return "already known"
         val near = during(event.time - 30000, event.time + record.duration + 30000)
         val originals = originalIds("live:${event.device}:", event.time - 30000, event.time + 30000)
         val manual = near.filter { !it.automatic && it.puffTimes == null }
@@ -149,9 +144,15 @@ interface Store {
             originals.minByOrNull {
                 kotlin.math.abs(it.substringAfterLast(':').toLong() - event.time)
             } ?: record.target(manual)?.id
+        var outcome = "same session as a manual entry"
         if (candidate != null) {
             link(SessionLink(candidate, event.id))
-            attach(candidate, requireNotNull(event.seconds), requireNotNull(event.puffTimes))
+            val updated =
+                attach(candidate, requireNotNull(event.seconds), requireNotNull(event.puffTimes))
+            val target = candidate.substringAfterLast(':')
+            outcome =
+                if (updated > 0) "attached to $target"
+                else "belongs to $target, which was deleted or already has draws"
         } else if (manual.none(record::matches)) {
             // 本体に残る履歴は実際の加熱なので数えます。重なる記録があるときだけ確認に回します。
             // 先に始まって続いている記録も重なりの対象なので、最長の加熱時間だけ前から探します。
@@ -161,28 +162,32 @@ interface Store {
             defer(PendingSession(event.id, event.device, event.time))
             if (state == COUNTED) {
                 enqueue(Delivery(event.id, 1, event.time / 1000, true))
-                return
+                return "added as counted"
             }
+            outcome = "added for review, overlaps a counted entry"
         }
         // 既存の記録との照合結果も残し、再受信時に削除・訂正済みの履歴を復活させません。
         enqueue(Delivery(event.id, 1, null, false))
+        return outcome
     }
 
     // ライブ通知と本体履歴は別々に届きます。先に届いた履歴が未確認なら同じ行を確定します。
     @Transaction
-    suspend fun finishLive(event: Event, end: Long) {
+    suspend fun finishLive(event: Event, end: Long): String {
         expire(end - 86400000L)
-        if (revision(event.id) != null || linked(event.id)) return
+        if (revision(event.id) != null || linked(event.id)) return "already known"
         val candidates = archives(event.device, event.time - 30000, event.time + 30000)
         // 同じセッションの本体履歴は重複として扱いません。
         val span = event.copy(seconds = ((end - event.time) / 1000).toInt())
         val others = during(event.time - 600000, end + 30000).filter { it.id !in candidates }
         val state = if (duplicated(span, others)) REVIEW else event.state
+        val verdict = if (state == COUNTED) "counted" else "for review, overlaps a counted entry"
         if (candidates.isEmpty()) {
             add(listOf(event.copy(state = state)))
-            return
+            return "added as $verdict"
         }
         defer(PendingSession(event.id, event.device, event.time, state))
+        var outcome = "waiting, several device records are candidates"
         // 1組確定するたび、ほかの終了通知も候補が1件に絞れたか再判定します。
         while (true) {
             val (live, id) =
@@ -193,12 +198,21 @@ interface Store {
                 } ?: break
             link(SessionLink(live.id, id))
             resolved(live.id, id)
-            val archived = saved(id) ?: continue
+            val archived = saved(id)
             // 未編集の本体履歴にだけ、終了時の判定を反映します。
-            if (revision(id) != 1L) continue
+            val untouched = archived != null && revision(id) == 1L
+            if (live.id == event.id)
+                outcome =
+                    when {
+                        archived == null -> "matched with a deleted device record"
+                        !untouched -> "matched with an edited device record, left as it is"
+                        else -> "matched with the device record as $verdict"
+                    }
+            if (archived == null || !untouched) continue
             if (live.liveState == COUNTED) change(archived.copy(time = live.time, state = COUNTED))
             else if (archived.state == COUNTED) change(archived.copy(state = REVIEW))
         }
+        return outcome
     }
 
     @Query("SELECT * FROM Event WHERE state=$REVIEW ORDER BY time")

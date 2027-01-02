@@ -261,6 +261,30 @@ fun Export(history: List<Event>, devices: List<Device>, finish: (String) -> Unit
     }
 }
 
+// 不具合の調査用に、端末内の動作ログを1つのファイルに書き出します。
+@Composable
+fun ExportJournal(finish: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val launcher =
+        rememberLauncherForActivityResult(CreateDocument("text/plain")) { uri ->
+            if (uri != null)
+                scope.launch {
+                    val ok =
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                    checkNotNull(ctx.contentResolver.openOutputStream(uri)).use {
+                                        Journal.of(ctx).export(it)
+                                    }
+                                }
+                                .isSuccess
+                        }
+                    finish(if (ok) "動作ログを書き出しました" else "保存できませんでした")
+                }
+        }
+    Option(Glyph.FileDownload, "動作ログを書き出し", "7日分") { launcher.launch("ploom-counter-log.txt") }
+}
+
 @Composable
 fun LogbookSettings(store: Store, close: () -> Unit) {
     val context = LocalContext.current
