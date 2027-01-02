@@ -9,50 +9,59 @@
   <img src="https://img.shields.io/badge/Android-12%2B-3DDC84" alt="Android 12+">
 </p>
 
-**Experimental live detection on Android 12+.** Pair in My Ploom first. Manual logging works independently. The app listens to connected AURA devices and does not initiate a history download. Disconnected sessions can be missed.
+**Android 12+ · experimental auto-recording.** Each device needs an initial bond in My Ploom. After that, Ploom Counter tries to reconnect directly. A disconnected session can be missed. The count represents saved entries.
 
-<p align="center"><img src="docs/counter.png" width="310" alt="Daily count, seven-day chart and recent entries"></p>
+<p align="center">
+  <img src="docs/counter.png" width="280" alt="Daily total, optional limit and recent entries">
+  <img src="docs/dark.png" width="280" alt="The same screen in dark mode">
+</p>
 
 ## Getting started
 
-1. Open デバイス. Choose a nearby device or type a nickname and save it. Bluetooth access is optional. For an existing bond, pair in My Ploom first.
-2. Tap ＋ 1本 to record a stick. Use the arrows to log an earlier day. Tap any entry to correct the time, exclude a false start, restore it or delete it.
-3. Set an optional daily limit under 設定. The indicator changes color at 80% and 100%. It does not lock your device.
-4. Choose 正方形 for a rounded square with a progress arc, or 横長 for the count and limit side by side. A dash means no entries for the day. Android may delay refreshes at midnight.
+1. Tap the connection status at the top left or open 設定 → デバイス. Use 近くのPloomを検索 to register your paired devices. For manual logging, add a nickname or leave the device unspecified.
+2. Turn on 自動記録 to listen in the background. Tap the status to see each connection and its last reported battery percentage.
+3. Tap **＋** beside 記録 to add an entry. Check the time and device before saving. Tap a row to correct its time, exclude a false start, restore it or delete it.
+4. Tap a bar or the date to browse earlier days. Tap 今日 to return. On large displays the count and history appear side by side.
+5. Set an optional daily limit below the count. The color changes at 80% and 100%. The app does not lock the device.
+6. Choose 正方形 for a rounded square widget or 横長 for a wider view. Android may delay refreshes at midnight.
 
-Entries follow the phone's current time zone. Export CSV or JSON from 設定. Exports use UTC timestamps and device nicknames. Bluetooth addresses stay out of exports. No analytics. Network sync is optional and disabled by default. Uninstalling removes local records.
+Entries follow the phone's time zone. CSV and JSON exports in 設定 use UTC timestamps and nicknames. No Bluetooth addresses are exported. Network sync is optional and off by default. Uninstalling removes local records.
 
 ## Live recording (beta)
 
-Register devices by Bluetooth under デバイス, then choose 設定 → 自動記録を開始（β）. This runs an Android foreground service. Keep the official client connected. The connection count indicates local listeners, not guaranteed delivery. Restart recording after a reboot or if Android stops the service.
+The foreground service subscribes to indications from registered, bonded devices. It tries to resume after restart or app update when enabled. The status reports local subscriptions. It cannot guarantee delivery. 未接続 means no device is ready to report sessions.
 
-The initial heuristic was tested against a single five-minute session. Short cycles and possible duplicates are marked 要確認. Tap a record to include or exclude it. This cannot prove that a stick was used correctly. Other heating modes may be undercounted. [Protocol observations](docs/bluetooth.md)
+The current rule counts a complete preheat and ready cycle lasting about five minutes with multiple heating progress updates. Short cycles and possible duplicates go to 要確認. A complete cycle does not prove inhalation. A reversed stick may still produce a full cycle. Other modes may be undercounted.
+
+**Offline limits.** The app requests status and can request the oldest outstanding session. It never advances the device queue by erasing logs. Further records can arrive during My Ploom sync. Complete records with a usable device clock from the last 24 hours and after enabling recording are compared with saved entries. Unmatched sessions are marked 要確認, excluded from totals until approved. A disconnected session may never be delivered.
 
 ## AURA Bluetooth observations
 
-**Tested on three Japanese Ploom AURA units showing firmware `M1.0014` in My Ploom 1.1.11 on Android 17.** To check each unit, select it in My Ploom, then open **… → Ploomデバイス詳細 → ファームウェアバージョン**. This is the version displayed when checked after capture, not the version that necessarily produced every stored record. These are observations from one live heating cycle and one history stream, not a vendor specification.
+Three Japanese Ploom AURA devices showed firmware `M1.0014` in My Ploom 1.1.11 on Android 17. Select a device and open **… → Ploomデバイス詳細 → ファームウェアバージョン**. Older stored sessions may come from other firmware.
 
-On service `53654010-a391-4a65-83fa-bc58084aca28`, the characteristic starting with `53654012` delivered indications. All 13,001 captured frames followed `[remaining byte count][type][payload]`. Types below are hex. Lengths include the two header bytes. The observations are reproducible from the capture. Meanings in the last column are hypotheses unless independently confirmed.
+This is an independent interpretation of two captures. Frame bytes are `[remaining length][type][payload]`. The table gives hex types and observed total lengths. The [ploom-rs protocol notes](https://github.com/buttovvskiii/ploom-rs/blob/main/docs/PROTOCOL.md) and [My Ploom Lite](https://github.com/Va1kyrie666/myploom-lite/blob/main/h5/aura.mjs) informed the interpretation. Neither is a vendor specification.
 
-| Type | Bytes | Observed | Interpretation |
-|---|---:|---|---|
-| `31` | 5 | Payload `01 → 02 → 04 → 00`, each followed by two zero bytes | State. The last three transitions matched preheat, ready and end. The precise trigger for `01` is unknown. |
-| `34` | 7 | On another unit, a 16-bit value rose by one roughly every 68–71 s across 21 frames. The next byte varied from 49 to 52. | Periodic report, purpose unknown. No evidence of a stick count. |
-| `35` | 6 | One frame about 0.2 s after the end, payload `6d 06 64 00` | Unknown. Timing alone does not establish an end marker. |
-| `36` | 20 | First frame in each of 762 five-frame groups of types `36 37 38 39 3A` | Likely session header with relative time, duration and sequence number. |
-| `37` | 20 | Nine 16-bit slots | Possible event offsets 1–9. |
-| `38` | 20 | Nine more slots | Possible offsets 10–18. |
-| `39` | 16 | Seven more slots | Possible offsets 19–25. The slot count does not establish a puff limit. |
-| `3A` | 20 | Last frame of each group, 762 distinct payloads | Additional per-record data. Units unknown. |
-| `3C` | 4 | `5e 00` before heating, `5a 00` after. My Ploom later showed 90% on one unit. | Likely battery percentage (94 → 90). Needs a simultaneous comparison. |
-| `F0` | 3 | Single byte advanced from 0 to 8 at irregular intervals, starting **during preheat** | Live event counter. Not verified as puffs. |
-| `F2` | 12–20 | 9,154 frames, 12 group/part pairs but only 16 distinct payloads | Repeated multipart data. Meaning unknown. |
+| Type | Bytes | Meaning and evidence |
+|---|---:|---|
+| `30` | 17 | Status. The first four payload bytes look like a device clock in seconds. |
+| `31` | 5 | State changes. Opening the cover coincided with `01`, preheat with `02`, ready with `04`, charging with `08`. Standby `00` can precede closing the cover. |
+| `33` | 3 | Battery health per both community implementations. Distinct from charge level. |
+| `34` | 7 | Charging report. During charging the first payload byte rose from 84 to 85, matching the next level report. |
+| `35` | 6 | Outstanding session and charge counts. One report of 5 and 2 was followed by exactly five session and two charge records. |
+| `36` | 20 | Session header with start counter, duration and flags. |
+| `37`, `38`, `39` | 20, 20, 16 | Up to 25 puff offsets in seconds. In one comparison 17 manually timed draws produced 15 nonzero slots. |
+| `3A` | 20 | Session measurements. Energy and voltage fields are proposed by ploom-rs. |
+| `3B`, `40` | 20, 16 | Charge interval, levels and metadata. A live 27-second interval matched a stored 27-second interval. |
+| `3C` | 4 | Battery percentage. The observed value 85 matched My Ploom. |
+| `9F` | 13 | Part of the status response. Payload not independently decoded. |
+| `F0` | 3 | Heating progress. Values 1–8 repeated within 28 ms of their respective offsets in two cycles despite different draws. Do not count these as puffs. |
+| `F2` | 12–20 | Multipart diagnostics. Field meanings vary by subtype. |
 
-**Counting caveat.** Relative to `31 02`, the first two `F0` increments arrived at +5.5 s and +23.5 s. Ready arrived at +23.5 s and end at +323.6 s. One increment preceded ready and seven followed it, the first just 41 ms later. Neither eight nor seven is a verified puff count. The app uses these events as supporting evidence only. [Byte offsets, exceptions and capture procedure](docs/bluetooth.md#record-layout)
+[Field offsets, clock assumptions, exceptions and verification](docs/bluetooth.md#record-layout)
 
 ## Optional Logbook sync
 
-Deploy [Logbook](https://github.com/tachibanayu24/google-health-sidecar) with the smoking migration and a dedicated 32-byte random secret encoded as hex in SMOKING_WRITE_TOKEN. In 設定 → Logbook連携, enter the HTTPS origin and that write-only token. Only connect to your own trusted server. The app stores the token in app-private storage excluded from backup.
+Deploy [Logbook](https://github.com/tachibanayu24/google-health-sidecar) with the smoking migration and a dedicated 32-byte random secret encoded as hex in SMOKING_WRITE_TOKEN. In 設定 → Logbook, enter the HTTPS origin and that write-only token. Only connect to your own trusted server. The app stores the token in app-private storage excluded from backup.
 
 Linking uploads existing records. The app sends a hashed event ID, revision and UTC timestamp in seconds to POST /api/smoking/sync. A null timestamp retracts a record. No raw Bluetooth frames, addresses or nicknames are uploaded. WorkManager queues changes immediately and periodically retries outstanding deliveries when online. Disconnecting stops future sync, leaving existing server data intact. Logbook groups days in Japan time while the widget follows the phone time zone.
 
@@ -65,7 +74,7 @@ Use JDK 17, Android SDK 35 and the included Gradle wrapper.
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The separate [BLE probe](docs/bluetooth.md) is for development. The offline import model is exercised with synthetic sessions only.
+The separate [BLE probe](docs/bluetooth.md) is for development. The public tests use synthetic data.
 
 ## License
 
