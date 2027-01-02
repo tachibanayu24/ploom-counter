@@ -42,7 +42,7 @@ class LiveService : Service() {
             )
         notification =
             Notification.Builder(this, "live")
-                .setSmallIcon(dev.tachibanayu24.ploom.R.drawable.icon)
+                .setSmallIcon(dev.tachibanayu24.ploom.R.drawable.notification)
                 .setContentTitle("Ploom Counter")
                 .setContentIntent(open)
                 .setOnlyAlertOnce(true)

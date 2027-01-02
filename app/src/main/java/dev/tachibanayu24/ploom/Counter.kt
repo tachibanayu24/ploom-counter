@@ -7,6 +7,7 @@ import androidx.glance.*
 import androidx.glance.appwidget.*
 import java.time.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 fun Context.settings() = getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -43,8 +44,9 @@ open class Counter(private val square: Boolean = false) : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val stream = DatabaseFile.open(context).history()
+        val initial = stream.first()
         provideContent {
-            val events by stream.collectAsState(emptyList())
+            val events by stream.collectAsState(initial)
             val prefs = context.settings()
             var max by remember { mutableIntStateOf(context.limit()) }
             DisposableEffect(prefs) {
@@ -55,8 +57,11 @@ open class Counter(private val square: Boolean = false) : GlanceAppWidget() {
                 prefs.registerOnSharedPreferenceChangeListener(listener)
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
-            val num = count(events, LocalDate.now(), ZoneId.systemDefault())
-            Tile(num, max, square)
+            val today = LocalDate.now()
+            val zone = ZoneId.systemDefault()
+            val totals =
+                remember(events, today, zone) { week(today, today).map { count(events, it, zone) } }
+            Tile(totals, max, square)
         }
     }
 }
