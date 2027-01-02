@@ -27,13 +27,19 @@ In two observed cycles the eight `F0` steps occurred about −18, 0, 20, 34, 41,
 
 The foreground service subscribes to indications on bonded, registered devices and requests a status refresh. It waits for an idle device before requesting the oldest unacknowledged session when the official client has not started a transfer. It never sends an erase or acknowledgement command to advance the queue. My Ploom can transfer additional records when active. The debug probe above and the foreground service are separate clients.
 
+### Device information
+
+After subscribing and requesting status, the service reads hardware revision (`2A27`) and software revision (`2A28`) one at a time. The hardware string contains an identifier. Only the recognized finish is retained. The local device cache stores that finish, the software version, the last charge reading and time, and the battery health reported in `33`. A disconnected device cannot provide a current level.
+
+The three-character finish starts at offset 8 in the observed Japanese hardware strings. The [CLUB JT product catalog](https://shop.clubjt.jp/online/ProductDetail.aspx?pcd=P651L12) associates L12, L13, L14, L15 and L46 with Jet Black, Rose Gold, Navy Blue, Lunar Silver and Glacier White. L12 and L14 were checked on physical devices. Other regional codes follow the [ploom-rs mapping](https://github.com/buttovvskiii/ploom-rs/blob/main/crates/ploom-protocol/src/color.rs). Unknown codes use a neutral illustration.
+
 ### Time and duplicates
 
-For each connection the app pairs a received `30` clock value with the phone timestamp. It estimates a session time by subtracting the difference between the device counters. This assumes both counters use the same seconds and can drift. A zero clock, incomplete group, impossible duration, future start or record older than 24 hours is ignored. Candidates pre-dating the current opt-in are also ignored. The stored timestamp is an estimate.
+For each connection the app pairs a received `30` clock value with the phone timestamp. It estimates a session time by subtracting the difference between the device counters. This assumes both counters use the same seconds and can drift. A zero clock, incomplete group, impossible duration, future start or record older than 24 hours is ignored. Candidates pre-dating the current opt-in are also ignored. The stored timestamp is an estimate. Reading the first four payload bytes of `30` as an unsigned little-endian seconds counter put the two known ready events within 16 seconds of their stored starts. The value is relative to each device.
 
 An independent check used charge intervals. Three stored intervals lasted 27, 13 and 15 seconds. The matching live charger events were about 28, 13 and 14 seconds apart. Using the first interval as a clock reference placed the two known ready events within 16 seconds of the corresponding session timestamps. Across a longer time span that tolerance is unverified.
 
-Live records match by device and start time. A manual timestamp can fall anywhere during a session, and its chosen device may be wrong. Matching uses a 30-second margin. Repeated history is keyed by device, start counter and sequence candidate. No unmatched record increases the total automatically. A single read can expose only an old entry, so this cannot guarantee recovery after time away from the phone.
+Live records match by device and start time. A manual timestamp can fall anywhere during a session, and its chosen device may be wrong. Duplicate suppression allows a 30-second margin around a manual session. Attaching puff times is stricter. The app requires a single match on the same device within 30 seconds of the start. It keeps the existing timestamp, state and sync revision when it adds measurements. If the device record arrives first, the live result can confirm that same row without creating another entry. These operations use Room transactions. Repeated history is keyed by device, start counter and sequence candidate. No unmatched record increases the total automatically. A single read can expose only an old entry, so this cannot guarantee recovery after time away from the phone.
 
 ## Open questions
 
