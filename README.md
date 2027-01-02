@@ -70,6 +70,8 @@ The app uses the device clock to estimate start times. It considers complete rec
 
 The app stores records locally. Uninstalling removes local records. From [Settings](docs/settings.png), export CSV or JSON with UTC timestamps, device nicknames, count status, duration in seconds, puff count and comma-separated puff offsets in seconds. Missing values are blank. Exports omit Bluetooth addresses.
 
+The app keeps a seven-day activity log on the phone for troubleshooting: connection changes, the type and length of each Bluetooth frame, the content of clock and session-record frames, and why each session was counted or set aside. **Settings → Export activity log** (動作ログを書き出し) saves it as a text file. The log holds the last two octets of each Bluetooth address and no nicknames.
+
 ### Optional Logbook sync
 
 Sync is off by default. On your own [Logbook](https://github.com/tachibanayu24/google-health-sidecar) server, apply `0022_smoking.sql` and set the web worker's `SMOKING_WRITE_TOKEN` to a dedicated 32-byte random secret encoded as hex. Under **Settings → Logbook**, enter the HTTPS origin and the same write-only token. The app stores the token in private storage excluded from backup.

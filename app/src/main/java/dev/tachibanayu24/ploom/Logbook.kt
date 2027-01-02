@@ -55,6 +55,7 @@ class Logbook(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         withContext(Dispatchers.IO) {
             val file = applicationContext.destination()
             val db = DatabaseFile.open(applicationContext)
+            val journal = Journal.of(applicationContext)
             try {
                 while (file.isFile) {
                     val batch = db.pending()
@@ -85,25 +86,29 @@ class Logbook(context: Context, params: WorkerParameters) : CoroutineWorker(cont
                         connection.setRequestProperty("Content-Type", "application/json")
                         connection.setRequestProperty("Authorization", "Bearer " + credential[1])
                         connection.outputStream.use { it.write(payload.toString().toByteArray()) }
-                        if (connection.responseCode != 200)
+                        if (connection.responseCode != 200) {
+                            journal.write("logbook sync refused, status ${connection.responseCode}")
                             return@withContext if (
                                 connection.responseCode in 400..499 &&
                                     connection.responseCode != 429
                             )
                                 Result.failure()
                             else Result.retry()
+                        }
                         val response = connection.inputStream.bufferedReader().use { it.readText() }
                         if (JSONObject(response).optInt("accepted") != batch.size)
                             return@withContext Result.retry()
                         if (!file.exists() || file.readLines() != credential)
                             return@withContext Result.success()
                         for (row in batch) db.ack(row.id, row.revision)
+                        journal.write("logbook sync sent ${batch.size}")
                     } finally {
                         connection.disconnect()
                     }
                 }
                 Result.success()
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                journal.write("logbook sync failed, ${e.javaClass.simpleName}")
                 Result.retry()
             } catch (_: JSONException) {
                 Result.failure()

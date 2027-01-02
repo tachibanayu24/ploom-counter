@@ -13,13 +13,19 @@ android {
         versionCode 1
         versionName '0.1.0'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // 動作ログに、どの版が出力したかを残します。
+        def commit = providers.exec { commandLine 'git', 'rev-parse', '--short', 'HEAD' }.standardOutput.asText.get().trim()
+        buildConfigField 'String', 'COMMIT', "\"${commit}\""
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = '17' }
-    buildFeatures { compose true }
+    buildFeatures {
+        compose true
+        buildConfig true
+    }
 }
 dependencies {
     implementation "androidx.work:work-runtime-ktx:2.10.0"

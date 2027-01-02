@@ -51,6 +51,7 @@ private enum class Page {
 fun Dashboard() {
     val ctx = LocalContext.current
     val db = remember { DatabaseFile.open(ctx) }
+    val journal = remember { Journal.of(ctx) }
     val history by remember { db.history() }.collectAsState(emptyList())
     val devices by remember { db.devices() }.collectAsState(emptyList())
     val pending by remember { db.waiting() }.collectAsState(0)
@@ -354,6 +355,10 @@ fun Dashboard() {
                         message(it)
                     }
                 }
+                ExportJournal {
+                    page = null
+                    message(it)
+                }
             }
         Page.LIMIT ->
             LimitPanel(limit, close) { value ->
@@ -388,6 +393,7 @@ fun Dashboard() {
             ) { device, time ->
                 select(device)
                 val event = Event(UUID.randomUUID().toString(), device, time)
+                journal.write("manual entry added at $time")
                 update { db.add(listOf(event)) }
             }
         Page.EDIT ->
@@ -399,8 +405,16 @@ fun Dashboard() {
                         devices,
                         zone,
                         close,
-                        remove = { update { db.delete(event) } },
-                        change = { value -> update { db.change(value) } },
+                        remove = {
+                            journal.write("entry ${event.time} deleted")
+                            update { db.delete(event) }
+                        },
+                        change = { value ->
+                            journal.write(
+                                "entry ${event.time} changed to time ${value.time} state ${value.state}"
+                            )
+                            update { db.change(value) }
+                        },
                     )
                 }
         null -> Unit

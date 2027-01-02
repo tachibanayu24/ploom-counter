@@ -5,7 +5,6 @@ import android.app.*
 import android.bluetooth.*
 import android.content.Intent
 import android.os.*
-import android.util.Log
 import androidx.glance.appwidget.updateAll
 import java.util.UUID
 import kotlinx.coroutines.*
@@ -29,6 +28,7 @@ class LiveService : Service() {
     private val listening = mutableMapOf<String, DeviceStatus>()
     private lateinit var notification: Notification.Builder
     private val store by lazy { DatabaseFile.open(this) }
+    private val journal by lazy { Journal.of(this) }
 
     override fun onBind(intent: Intent?) = null
 
@@ -53,6 +53,7 @@ class LiveService : Service() {
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
         refresh()
+        journal.write("service started, build ${BuildConfig.COMMIT}")
         scope.launch {
             val bt = getSystemService(BluetoothManager::class.java)
             while (isActive) {
@@ -66,7 +67,7 @@ class LiveService : Service() {
                             }
                         else emptyList()
                     for (id in links.keys.toList()) if (candidates.none { it.address == id })
-                        drop(id)
+                        drop(id, "no longer bonded or Bluetooth is off")
                     for (d in candidates) {
                         if (d.address in links) continue
                         val link =
@@ -76,7 +77,10 @@ class LiveService : Service() {
                                 Listener(d.address),
                                 BluetoothDevice.TRANSPORT_LE,
                             )
-                        if (link != null) links[d.address] = link
+                        if (link != null) {
+                            links[d.address] = link
+                            journal.write("${d.address.takeLast(5)} waiting for connection")
+                        }
                     }
                 } catch (_: SecurityException) {
                     stopSelf()
@@ -94,7 +98,8 @@ class LiveService : Service() {
         startForeground(7, notification.setContentText(label).build())
     }
 
-    private fun drop(id: String) {
+    private fun drop(id: String, reason: String = "") {
+        if (id in links) journal.write("${id.takeLast(5)} closed $reason")
         links.remove(id)?.close()
         listening.remove(id)
         refresh()
@@ -112,7 +117,7 @@ class LiveService : Service() {
         private val operations = Mutex()
         private var completion: CompletableDeferred<Boolean>? = null
 
-        private fun log(text: String) = Log.d("PloomLive", "${id.takeLast(5)} $text")
+        private fun log(text: String) = journal.write("${id.takeLast(5)} $text")
 
         // GATTはデバイスごとに同時に1件だけ開始できます。ビジーなら同じ要求を再試行します。
         private suspend fun perform(
@@ -136,7 +141,7 @@ class LiveService : Service() {
                     completion = null
                     if (result == true) return true
                     if (result == null) {
-                        if (links[id] === g) drop(id)
+                        if (links[id] === g) drop(id, "request timed out")
                         return false
                     }
                     if (attempt < 2) delay(500L shl attempt)
@@ -254,16 +259,17 @@ class LiveService : Service() {
         override fun onConnectionStateChange(g: BluetoothGatt, result: Int, state: Int) {
             scope.launch {
                 if (g !== links[id]) return@launch
+                log("connection state $state status $result")
                 if (
                     result != BluetoothGatt.GATT_SUCCESS ||
                         state != BluetoothProfile.STATE_CONNECTED ||
                         !g.discoverServices()
                 ) {
-                    drop(id)
+                    drop(id, "disconnected")
                     return@launch
                 }
                 delay(15000)
-                if (links[id] === g && id !in listening) drop(id)
+                if (links[id] === g && id !in listening) drop(id, "setup did not finish")
             }
         }
 
@@ -278,7 +284,7 @@ class LiveService : Service() {
                         descriptor == null ||
                         !g.setCharacteristicNotification(c, true)
                 ) {
-                    drop(id)
+                    drop(id, "service discovery failed, status $result")
                     return@launch
                 }
                 // 標準の通知購読を有効にします。
@@ -290,7 +296,7 @@ class LiveService : Service() {
                         @Suppress("DEPRECATION")
                         descriptor.setValue(enable) && g.writeDescriptor(descriptor)
                     }
-                if (!requested) drop(id)
+                if (!requested) drop(id, "subscription was refused")
             }
         }
 
@@ -298,6 +304,7 @@ class LiveService : Service() {
             scope.launch {
                 if (g !== links[id] || d.uuid != cccd) return@launch
                 if (result == BluetoothGatt.GATT_SUCCESS) {
+                    log("subscribed")
                     show(g)
                     // 接続中は定期的に状態と履歴を読み直します。
                     scope.launch {
@@ -307,7 +314,7 @@ class LiveService : Service() {
                         }
                     }
                     readInfo(g)
-                } else drop(id)
+                } else drop(id, "subscription failed, status $result")
             }
         }
 
@@ -346,14 +353,21 @@ class LiveService : Service() {
                     log("raw " + data.joinToString("") { "%02x".format(it) })
                 if (type == 0x36) settled = false
                 if (recovered != null) {
-                    log("draws ${recovered.event.puffTimes}")
-                    store.recover(recovered, settings().getLong("since", Long.MAX_VALUE))
+                    val since = settings().getLong("since", Long.MAX_VALUE)
+                    log(
+                        "record ${recovered.event.id.substringAfter(id)} at ${recovered.event.time}" +
+                            " draws ${recovered.event.puffTimes}: ${store.recover(recovered, since)}"
+                    )
                 }
                 if (type == 0x3a) {
                     history.discarded?.let { log("discarded: $it") }
                     settled = recovered != null || history.discarded != null
                 }
-                if (event != null) store.finishLive(event, time)
+                if (event != null)
+                    log(
+                        "session ${event.time} lasted ${event.seconds}s: " +
+                            store.finishLive(event, time)
+                    )
                 // 保存を終えてから渡し、消去が保存より先に進まないようにします。
                 frames.emit(data)
                 // 終了の通知と件数の通知は続けて届くため、読み出しは1回にまとめます。
@@ -375,6 +389,7 @@ class LiveService : Service() {
     }
 
     override fun onDestroy() {
+        journal.write("service stopped")
         scope.cancel()
         links.keys.toList().forEach(::drop)
         status.value = null
