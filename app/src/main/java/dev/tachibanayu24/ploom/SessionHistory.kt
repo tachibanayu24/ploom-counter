@@ -29,14 +29,22 @@ data class Recovered(val event: Event) {
 }
 
 // 時刻はデバイスごとに補正します。途中で切れた履歴や現在時刻の基準がない履歴は採用しません。
+// 本体の時計は接続していない間に遅れるため、推定した開始時刻は実際より後になることがあります。
 internal class SessionHistory(private val device: String) {
     private var epoch: Long? = null
+
+    // 本体の時計を受信済みで、履歴の時刻を決められる状態です。
+    val timed
+        get() = epoch != null
     private var next = 0
     private var start = 0L
     private var duration = 0
     private var number = 0L
     private val offsets = mutableListOf<Int>()
-    private var last = 0
+
+    // 完全に受信したうえで採用しなかった記録の理由です。次の記録が始まると消えます。
+    var discarded: String? = null
+        private set
 
     fun accept(bytes: ByteArray, now: Long): Recovered? {
         if (bytes.size < 3 || bytes[0].toInt() != bytes.size - 1) return null
@@ -44,8 +52,8 @@ internal class SessionHistory(private val device: String) {
         fun word(offset: Int) = Integer.toUnsignedLong(input.getInt(offset))
         fun short(offset: Int) = input.getShort(offset).toInt() and 65535
         val type = bytes[1].toInt()
+        // 状態の応答は履歴の途中にも届くため、時計だけを更新して履歴の並びは保ちます。
         if (type == 0x30 && bytes.size == 17) {
-            next = 0
             epoch = word(2).takeIf { it > 0 }?.let { now - it * 1000 }
             return null
         }
@@ -61,30 +69,28 @@ internal class SessionHistory(private val device: String) {
                 // 続く2バイトは吸引回数と停止設定です。
                 duration = short(6)
                 number = word(14)
-                last = 0
+                discarded = null
                 offsets.clear()
             }
             in 0x37..0x39 ->
                 for (i in 2 until bytes.size step 2) {
                     val offset = short(i)
-                    if (offset == 0) continue
-                    if (offset <= last || offset > duration) {
-                        next = 0
-                        return null
-                    }
-                    last = offset
-                    offsets.add(offset)
+                    // 空きの欄と加熱時間を超える値だけを除き、記録そのものは残します。
+                    if (offset in 1..duration) offsets.add(offset)
                 }
             0x3a -> {
                 next = 0
-                val at = (epoch ?: return null) + start * 1000
-                if (
-                    start == 0L ||
-                        duration !in 1..600 ||
-                        at !in now - 86400000L..now ||
-                        at + duration * 1000 > now + 30000
-                )
+                val base = epoch ?: return null
+                if (start == 0L || duration !in 1..600) {
+                    discarded = "no start or duration"
                     return null
+                }
+                // 終了が現在より後になる推定は時計の遅れなので、終了を現在に合わせます。
+                val at = minOf(base + start * 1000, now - duration * 1000L)
+                if (at < now - 86400000L) {
+                    discarded = "older than a day"
+                    return null
+                }
                 val key = "ble:aura:$device:$start:$number"
                 return Recovered(
                     Event(key, device, at, REVIEW, duration, offsets.joinToString(","))

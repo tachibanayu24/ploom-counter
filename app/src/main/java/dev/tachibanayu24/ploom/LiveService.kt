@@ -5,6 +5,7 @@ import android.app.*
 import android.bluetooth.*
 import android.content.Intent
 import android.os.*
+import android.util.Log
 import androidx.glance.appwidget.updateAll
 import java.util.UUID
 import kotlinx.coroutines.*
@@ -102,22 +103,26 @@ class LiveService : Service() {
     private inner class Listener(val id: String) : BluetoothGattCallback() {
         val session = LiveSession(id)
         val history = SessionHistory(id)
-        private var readPending = false
-        private var seenHeader = false
+        private val frames = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
+        private val syncing = Mutex()
+        private var queued = false
+        private var settled = false
         private var finish: Finish? = null
         private var firmware: String? = null
         private val operations = Mutex()
         private var completion: CompletableDeferred<Boolean>? = null
+
+        private fun log(text: String) = Log.d("PloomLive", "${id.takeLast(5)} $text")
 
         // GATTはデバイスごとに同時に1件だけ開始できます。ビジーなら同じ要求を再試行します。
         private suspend fun perform(
             g: BluetoothGatt,
             needed: () -> Boolean = { true },
             start: () -> Boolean,
-        ) {
+        ): Boolean =
             operations.withLock {
                 repeat(3) { attempt ->
-                    if (links[id] !== g || !needed()) return
+                    if (links[id] !== g || !needed()) return false
                     val done = CompletableDeferred<Boolean>()
                     completion = done
                     val launched =
@@ -125,25 +130,29 @@ class LiveService : Service() {
                             start()
                         } catch (_: SecurityException) {
                             stopSelf()
-                            return
+                            return false
                         }
                     val result = if (launched) withTimeoutOrNull(10000) { done.await() } else false
                     completion = null
-                    if (result == true) return
+                    if (result == true) return true
                     if (result == null) {
                         if (links[id] === g) drop(id)
-                        return
+                        return false
                     }
                     if (attempt < 2) delay(500L shl attempt)
                 }
+                false
             }
-        }
 
-        // 許可するのは状態の再通知と最古の未取得履歴の読み出しだけです。
-        private suspend fun request(g: BluetoothGatt, status: Boolean) {
-            val c = g.services.firstNotNullOfOrNull { it.getCharacteristic(requests) } ?: return
-            val data = byteArrayOf(2, (if (status) 0xe3 else 0xc1).toByte(), 0)
-            perform(g, { status || (!seenHeader && session.phase == Phase.READY) }) {
+        // 送るのは状態の再通知、最古の未消去履歴の読み出し、履歴の消去だけです。
+        private suspend fun write(g: BluetoothGatt, opcode: Int): Boolean {
+            require(opcode == STATUS || opcode == OLDEST || opcode == ERASE)
+            val c =
+                g.services.firstNotNullOfOrNull { it.getCharacteristic(requests) } ?: return false
+            val data = byteArrayOf(2, opcode.toByte(), 0)
+            log("send %02x".format(opcode))
+            // ほかの操作を待つ間に加熱が始まったら送りません。
+            return perform(g, ::resting) {
                 if (Build.VERSION.SDK_INT >= 33)
                     g.writeCharacteristic(
                         c,
@@ -157,16 +166,21 @@ class LiveService : Service() {
             }
         }
 
-        private fun requestOldest(g: BluetoothGatt) {
-            if (readPending) return
-            readPending = true
-            seenHeader = false
-            scope.launch {
-                delay(5000)
-                while (g === links[id] && !seenHeader && session.phase != Phase.READY) delay(2000)
-                if (g === links[id] && !seenHeader) request(g, false)
-                delay(15000)
-                readPending = false
+        private fun resting() = session.phase != Phase.WARMING && session.phase != Phase.ACTIVE
+
+        // 状態を更新し、本体に残っている最古の履歴を読みます。
+        private suspend fun sync(g: BluetoothGatt) {
+            syncing.withLock {
+                if (links[id] !== g) return
+                HistorySync(
+                        frames,
+                        { write(g, it) },
+                        { links[id] === g && resting() },
+                        { history.timed },
+                        { settled },
+                        ::log,
+                    )
+                    .run()
             }
         }
 
@@ -278,7 +292,13 @@ class LiveService : Service() {
                 if (g !== links[id] || d.uuid != cccd) return@launch
                 if (result == BluetoothGatt.GATT_SUCCESS) {
                     show(g)
-                    request(g, true)
+                    // 接続中は定期的に状態と履歴を読み直します。
+                    scope.launch {
+                        while (links[id] === g) {
+                            sync(g)
+                            delay(600000)
+                        }
+                    }
                     readInfo(g)
                 } else drop(id)
             }
@@ -302,21 +322,43 @@ class LiveService : Service() {
             val time = System.currentTimeMillis()
             scope.launch {
                 if (g !== links[id]) return@launch
-                if (
-                    data.size == 6 &&
-                        data[1].toInt() == 0x35 &&
-                        (data[2].toInt() != 0 || data[3].toInt() != 0)
+                val type = data.getOrNull(1)?.toInt()?.and(255) ?: return@launch
+                log(
+                    "recv %02x len %d".format(type, data.size) +
+                        if (type == 0x31 || type == 0x35) " " + data.drop(2).joinToString(" ")
+                        else ""
                 )
-                    requestOldest(g)
-                if (data.size == 20 && data[1].toInt() == 0x36) seenHeader = true
+                val waiting =
+                    type == 0x35 && data.size == 6 && (data[2].toInt() != 0 || data[3].toInt() != 0)
                 val recovered = history.accept(data, time)
                 val previous = session.measuredAt
                 val event = session.accept(data, time)
                 show(g, session.measuredAt?.takeIf { it != previous })
-                if (recovered != null)
+                // 消去した記録は読み直せないため、時計と履歴は内容もログに残します。
+                if (type == 0x30 || type in 0x36..0x3a)
+                    log("raw " + data.joinToString("") { "%02x".format(it) })
+                if (type == 0x36) settled = false
+                if (recovered != null) {
+                    log("draws ${recovered.event.puffTimes}")
                     store.recover(recovered, settings().getLong("since", Long.MAX_VALUE))
+                }
+                if (type == 0x3a) {
+                    history.discarded?.let { log("discarded: $it") }
+                    settled = recovered != null || history.discarded != null
+                }
+                if (event != null) store.finishLive(event, time)
+                // 保存を終えてから渡し、消去が保存より先に進まないようにします。
+                frames.emit(data)
+                // 終了の通知と件数の通知は続けて届くため、読み出しは1回にまとめます。
+                if ((event != null || waiting) && !queued && !syncing.isLocked) {
+                    queued = true
+                    scope.launch {
+                        delay(3000)
+                        queued = false
+                        sync(g)
+                    }
+                }
                 if (event == null) return@launch
-                store.finishLive(event, time)
                 schedule(applicationContext)
                 Counter().updateAll(applicationContext)
                 Square().updateAll(applicationContext)
