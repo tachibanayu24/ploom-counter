@@ -170,13 +170,14 @@ class LiveService : Service() {
             }
         }
 
-        private fun show(g: BluetoothGatt) {
+        private fun show(g: BluetoothGatt, measurement: Long? = null) {
             val state =
                 DeviceStatus(session.phase, session.battery, session.health, finish, firmware)
             val old = listening[id]
-            if (links[id] !== g || old == state) return
+            if (links[id] !== g) return
+            if (old != state || measurement != null) saveInfo(id, state, measurement)
+            if (old == state) return
             listening[id] = state
-            saveInfo(id, state, old?.battery != state.battery)
             refresh()
         }
 
@@ -309,8 +310,9 @@ class LiveService : Service() {
                     requestOldest(g)
                 if (data.size == 20 && data[1].toInt() == 0x36) seenHeader = true
                 val recovered = history.accept(data, time)
+                val previous = session.measuredAt
                 val event = session.accept(data, time)
-                show(g)
+                show(g, session.measuredAt?.takeIf { it != previous })
                 if (recovered != null)
                     store.recover(recovered, settings().getLong("since", Long.MAX_VALUE))
                 if (event == null) return@launch

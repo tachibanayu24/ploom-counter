@@ -24,7 +24,8 @@ class SessionStoreTest {
     @Test
     fun inEitherOrder() = checkStore {
         for ((i, order) in listOf("live", "archive", "concurrent").withIndex()) {
-            val event = live.copy(id = "live:A:$i", time = live.time + i * 600000)
+            val event =
+                live.copy(id = "live:A:${live.time+i*600000}", time = live.time + i * 600000)
             val record =
                 Recovered(
                     this@SessionStoreTest.history.event.copy(
@@ -72,5 +73,39 @@ class SessionStoreTest {
         delete(edited)
         recover(this@SessionStoreTest.history, 0)
         assertTrue(history().first().isEmpty())
+    }
+
+    @Test
+    fun deleteBeforeFirstArchive() = checkStore {
+        add(listOf(live))
+        delete(live)
+        recover(this@SessionStoreTest.history, 0)
+        assertTrue(history().first().isEmpty())
+    }
+
+    @Test
+    fun editBeforeFirstArchive() = checkStore {
+        add(listOf(live))
+        change(live.copy(time = 800000))
+        recover(this@SessionStoreTest.history, 0)
+        val saved = history().first().single()
+        assertEquals(800000L, saved.time)
+        assertEquals(3, saved.draws?.size)
+    }
+
+    @Test
+    fun distinctArchiveKeysCannotShareALiveEvent() = checkStore {
+        val first =
+            Recovered(this@SessionStoreTest.history.event.copy(seconds = 8, puffTimes = "3"))
+        val next =
+            Recovered(first.event.copy(id = "ble:aura:A:2:3", time = 120000, puffTimes = "5,7"))
+        add(listOf(live.copy(seconds = 8, state = REVIEW)))
+        recover(first, 0)
+        recover(next, 0)
+        recover(next, 0)
+        val rows = history().first()
+        assertEquals(2, rows.size)
+        assertEquals(listOf(5, 7), rows.first().draws)
+        assertEquals(listOf(3), rows.last().draws)
     }
 }

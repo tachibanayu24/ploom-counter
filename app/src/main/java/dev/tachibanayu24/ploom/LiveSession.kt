@@ -10,6 +10,9 @@ class LiveSession(private val device: String) {
     var battery: Int? = null
         private set
 
+    var measuredAt: Long? = null
+        private set
+
     var health: Int? = null
         private set
 
@@ -35,6 +38,7 @@ class LiveSession(private val device: String) {
                 value <= 100
         ) {
             battery = value
+            measuredAt = now
             return null
         }
         if (bytes.size == 3 && bytes[1].toInt() == -16 && start != null && value > last) {

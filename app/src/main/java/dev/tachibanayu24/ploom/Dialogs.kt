@@ -25,6 +25,8 @@ fun DeviceDialog(
     entries: List<Event>,
     live: Map<String, DeviceStatus>?,
     focus: String?,
+    enabled: Boolean,
+    retry: () -> Unit,
     toggle: () -> Unit,
     close: () -> Unit,
     choose: (Device) -> Unit,
@@ -80,7 +82,8 @@ fun DeviceDialog(
     }
     Panel("デバイス", close) {
         if (saved.any { BluetoothAdapter.checkBluetoothAddress(it.id) })
-            RecordingSwitch(live != null, toggle)
+            RecordingSwitch(enabled, toggle)
+        if (enabled && live == null) Option(Glyph.Sync, "自動記録を再開", tap = retry)
         if (live != null && live.isEmpty())
             Text(
                 "未接続の間は自動記録できません。Bluetoothと本体の状態を確認してください。",

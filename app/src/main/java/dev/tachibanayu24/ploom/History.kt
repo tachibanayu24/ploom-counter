@@ -47,6 +47,10 @@ data class Delivery(
     val pending: Boolean,
 )
 
+// 元のライブIDは開始時刻を含みます。訂正・削除後も履歴との対応は残します。
+@Entity(indices = [Index(value = ["archive"], unique = true)])
+data class SessionLink(@PrimaryKey val live: String, val archive: String)
+
 @Dao
 interface Store {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun register(devices: List<Device>)
@@ -89,16 +93,39 @@ interface Store {
     )
     suspend fun attach(key: String, seconds: Int, times: String)
 
+    @Insert suspend fun link(pair: SessionLink)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM SessionLink WHERE live=:id OR archive=:id)")
+    suspend fun linked(id: String): Boolean
+
+    // Deliveryには削除済みのライブIDも残ります。表示用に訂正された時刻では照合しません。
+    @Query(
+        """SELECT id FROM Delivery
+        WHERE substr(id,1,length(:prefix))=:prefix
+        AND CAST(substr(id,length(:prefix)+1) AS INTEGER) BETWEEN :start AND :end
+        AND id NOT IN (SELECT live FROM SessionLink)"""
+    )
+    suspend fun originalIds(prefix: String, start: Long, end: Long): List<String>
+
     @Transaction
     suspend fun recover(record: Recovered, since: Long) {
         val event = record.event
         if (event.time < since || revision(event.id) != null) return
         val near = during(event.time - 30000, event.time + record.duration + 30000)
-        val existing = record.target(near)
-        if (existing != null && existing.puffTimes == null) {
-            attach(existing.id, requireNotNull(event.seconds), requireNotNull(event.puffTimes))
+        val originals = originalIds("live:${event.device}:", event.time - 30000, event.time + 30000)
+        val manual = near.filter { !it.automatic && it.puffTimes == null }
+        val candidate =
+            when (originals.size) {
+                0 -> record.target(manual)?.id
+                1 -> originals.single()
+                else -> null
+            }
+        if (candidate != null) {
+            link(SessionLink(candidate, event.id))
+            attach(candidate, requireNotNull(event.seconds), requireNotNull(event.puffTimes))
+        } else if (manual.none(record::matches)) {
+            insert(listOf(event))
         }
-        if (near.none(record::matches)) insert(listOf(event))
         // 既存の記録との照合結果も残し、再受信時に削除・訂正済みの履歴を復活させません。
         enqueue(Delivery(event.id, 1, null, false))
     }
@@ -106,19 +133,21 @@ interface Store {
     // ライブ通知と本体履歴は別々に届きます。先に届いた履歴が未確認なら同じ行を確定します。
     @Transaction
     suspend fun finishLive(event: Event, end: Long) {
-        if (revision(event.id) != null) return
+        if (revision(event.id) != null || linked(event.id)) return
         val near = during(event.time - 30000, maxOf(end, event.time + 30000))
         val archived =
-            near.singleOrNull {
-                it.id.startsWith("ble:aura:") &&
-                    it.device == event.device &&
-                    kotlin.math.abs(it.time - event.time) <= 30000
-            }
+            near
+                .filter { it.id.startsWith("ble:aura:") && !linked(it.id) }
+                .singleOrNull {
+                    it.device == event.device && kotlin.math.abs(it.time - event.time) <= 30000
+                }
         val state = if (overlaps(event, end, near)) REVIEW else event.state
         if (archived == null) {
             add(listOf(event.copy(state = state)))
-        } else if (archived.state == REVIEW && revision(archived.id) == 1L && state == COUNTED) {
-            change(archived.copy(time = event.time, state = COUNTED))
+        } else {
+            link(SessionLink(event.id, archived.id))
+            if (archived.state == REVIEW && revision(archived.id) == 1L && state == COUNTED)
+                change(archived.copy(time = event.time, state = COUNTED))
         }
     }
 
@@ -141,8 +170,8 @@ interface Store {
 }
 
 @Database(
-    entities = [Event::class, Device::class, Delivery::class],
-    version = 3,
+    entities = [Event::class, Device::class, Delivery::class, SessionLink::class],
+    version = 4,
     exportSchema = false,
 )
 abstract class DatabaseFile : RoomDatabase() {
@@ -182,6 +211,18 @@ abstract class DatabaseFile : RoomDatabase() {
                                             )
                                             db.execSQL(
                                                 "ALTER TABLE Event ADD COLUMN puffTimes TEXT"
+                                            )
+                                        }
+                                    },
+                                    object : androidx.room.migration.Migration(3, 4) {
+                                        override fun migrate(
+                                            db: androidx.sqlite.db.SupportSQLiteDatabase
+                                        ) {
+                                            db.execSQL(
+                                                "CREATE TABLE SessionLink (live TEXT NOT NULL PRIMARY KEY, archive TEXT NOT NULL)"
+                                            )
+                                            db.execSQL(
+                                                "CREATE UNIQUE INDEX index_SessionLink_archive ON SessionLink (archive)"
                                             )
                                         }
                                     },

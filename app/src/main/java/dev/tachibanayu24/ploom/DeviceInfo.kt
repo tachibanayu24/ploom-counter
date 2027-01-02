@@ -51,14 +51,14 @@ fun Context.deviceInfo(id: String): DeviceInfo =
         )
     }
 
-fun Context.saveInfo(id: String, state: DeviceStatus, levelChanged: Boolean) {
+fun Context.saveInfo(id: String, state: DeviceStatus, measured: Long?) {
     with(settings().edit()) {
         state.finish?.let { putString("finish:$id", it.name) }
         state.firmware?.let { putString("firmware:$id", it) }
         state.health?.let { putInt("health:$id", it) }
-        if (levelChanged && state.battery != null) {
+        if (measured != null && state.battery != null) {
             putInt("level:$id", state.battery)
-            putLong("measured:$id", System.currentTimeMillis())
+            putLong("measured:$id", measured)
         }
         apply()
     }

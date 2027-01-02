@@ -56,6 +56,7 @@ fun Dashboard() {
     val snackbar = remember { SnackbarHostState() }
     var now by remember { mutableStateOf(ZonedDateTime.now()) }
     val live by LiveService.status.collectAsState()
+    var enabled by remember { mutableStateOf(ctx.settings().getBoolean("recording", false)) }
     LaunchedEffect(Unit) {
         schedule(ctx)
         if (live == null) ctx.resumeRecording()
@@ -127,11 +128,14 @@ fun Dashboard() {
     val requestLive =
         rememberLauncherForActivityResult(RequestPermission()) { granted ->
             if (granted) {
-                ctx.settings()
-                    .edit()
-                    .putBoolean("recording", true)
-                    .putLong("since", System.currentTimeMillis())
-                    .apply()
+                if (!enabled) {
+                    ctx.settings()
+                        .edit()
+                        .putBoolean("recording", true)
+                        .putLong("since", System.currentTimeMillis())
+                        .apply()
+                    enabled = true
+                }
                 ctx.resumeRecording()
             } else {
                 page = null
@@ -140,7 +144,8 @@ fun Dashboard() {
         }
     val toggle: () -> Unit = {
         when {
-            live != null -> {
+            enabled -> {
+                enabled = false
                 ctx.settings().edit().putBoolean("recording", false).apply()
                 ctx.stopService(Intent(ctx, LiveService::class.java))
             }
@@ -222,7 +227,7 @@ fun Dashboard() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        val tone = if (live?.isEmpty() == true) warning else dim
+                        val tone = if (enabled && live.isNullOrEmpty()) warning else dim
                         Icon(
                             if (live?.isNotEmpty() == true) Glyph.BluetoothConnected
                             else Glyph.Bluetooth,
@@ -230,7 +235,11 @@ fun Dashboard() {
                             Modifier.size(16.dp),
                             tint = tone,
                         )
-                        Text(connectionLabel(live), fontSize = 13.sp, color = tone)
+                        Text(
+                            if (enabled && live == null) "自動記録 停止中" else connectionLabel(live),
+                            fontSize = 13.sp,
+                            color = tone,
+                        )
                     }
                     Spacer(Modifier.weight(1f))
                     if (day != today) TextButton({ pick(today) }) { Text("今日") }
@@ -308,7 +317,7 @@ fun Dashboard() {
     when (page) {
         Page.SETTINGS ->
             Panel("設定", close) {
-                RecordingSwitch(live != null, toggle)
+                RecordingSwitch(enabled, toggle)
                 Option(Glyph.Bluetooth, "デバイス", "${devices.size}台") { page = Page.DEVICES }
                 Option(Glyph.Flag, "1日の上限", if (limit == 0) "未設定" else "$limit 本") {
                     page = Page.LIMIT
@@ -345,7 +354,16 @@ fun Dashboard() {
             }
         Page.BOOK -> LogbookSettings(db, close)
         Page.DEVICES ->
-            DeviceDialog(devices, entries, live, focus, toggle, close) { d ->
+            DeviceDialog(
+                devices,
+                entries,
+                live,
+                focus,
+                enabled,
+                { requestLive.launch(android.Manifest.permission.BLUETOOTH_CONNECT) },
+                toggle,
+                close,
+            ) { d ->
                 scope.launch {
                     db.save(d)
                     select(d.id)
