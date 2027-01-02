@@ -57,11 +57,10 @@ open class Counter(private val square: Boolean = false) : GlanceAppWidget() {
                 prefs.registerOnSharedPreferenceChangeListener(listener)
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
-            val today = LocalDate.now()
             val zone = ZoneId.systemDefault()
-            val totals =
-                remember(events, today, zone) { week(today, today).map { count(events, it, zone) } }
-            Tile(totals, max, square)
+            val today = LocalDate.now(zone)
+            val summary = remember(events, today, zone) { widgetDay(events, today, zone) }
+            Tile(summary, max, square)
         }
     }
 }

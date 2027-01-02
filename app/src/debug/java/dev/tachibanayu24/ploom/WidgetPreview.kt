@@ -50,6 +50,8 @@ class WidgetPreview : Activity() {
             preview(small, 40, 40)
             preview(small, 93, 41)
             preview(small, 128, 29)
+            preview(root, 257, 69)
+            preview(root, 344, 51)
         }
         setContentView(root)
     }
