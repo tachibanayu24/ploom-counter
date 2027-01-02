@@ -144,9 +144,9 @@ private fun Ripple(modifier: Modifier) {
         for (ring in 0..2) {
             val t = (progress + ring / 3f) % 1f
             drawCircle(
-                ink.copy(alpha = .34f * (1f - t)),
-                size.minDimension * (.28f + .5f * t),
-                style = Stroke(1.5.dp.toPx()),
+                ink.copy(alpha = .6f * (1f - t)),
+                size.minDimension * (.26f + .56f * t),
+                style = Stroke(2.dp.toPx()),
             )
         }
     }
