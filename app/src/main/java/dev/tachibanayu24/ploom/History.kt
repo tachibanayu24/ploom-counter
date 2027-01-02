@@ -143,10 +143,12 @@ interface Store {
         if (event.time < since || revision(event.id) != null) return
         val near = during(event.time - 30000, event.time + record.duration + 30000)
         val originals = originalIds("live:${event.device}:", event.time - 30000, event.time + 30000)
-        // 候補が複数なら未処理にし、他の履歴との照合後に再受信したときだけ再判定します。
-        if (originals.size > 1) return
         val manual = near.filter { !it.automatic && it.puffTimes == null }
-        val candidate = originals.singleOrNull() ?: record.target(manual)?.id
+        // 本体の履歴は読んだあと消去するため再受信できません。候補が複数なら開始時刻が最も近いものに決めます。
+        val candidate =
+            originals.minByOrNull {
+                kotlin.math.abs(it.substringAfterLast(':').toLong() - event.time)
+            } ?: record.target(manual)?.id
         if (candidate != null) {
             link(SessionLink(candidate, event.id))
             attach(candidate, requireNotNull(event.seconds), requireNotNull(event.puffTimes))

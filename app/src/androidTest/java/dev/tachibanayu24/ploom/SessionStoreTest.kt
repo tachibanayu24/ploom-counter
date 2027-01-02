@@ -110,14 +110,15 @@ class SessionStoreTest {
     }
 
     @Test
-    fun ambiguousArchiveCanBeMatchedAfterAnotherRecordArrives() = checkStore {
+    fun ambiguousArchiveIsAttachedToTheNearestStart() = checkStore {
         val second = live.copy(id = "live:A:130000", time = 130000)
         add(listOf(live.copy(seconds = 8, state = REVIEW), second))
         val ambiguous = Recovered(this@SessionStoreTest.history.event.copy(time = 125000))
         recover(ambiguous, 0)
         assertEquals(2, history().first().size)
-        assertNull(revision(ambiguous.event.id))
-        assertTrue(history().first().all { it.draws == null })
+        assertEquals(1L, revision(ambiguous.event.id))
+        assertEquals(listOf(4, 16, 40), history().first().first().draws)
+        assertNull(history().first().last().draws)
         val first =
             Recovered(
                 ambiguous.event.copy(
@@ -128,7 +129,6 @@ class SessionStoreTest {
                 )
             )
         recover(first, 0)
-        recover(ambiguous, 0)
         val rows = history().first()
         assertEquals(2, rows.size)
         assertEquals(listOf(7), rows.last().draws)

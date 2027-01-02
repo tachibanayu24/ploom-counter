@@ -114,10 +114,14 @@ class LiveService : Service() {
         private fun log(text: String) = Log.d("PloomLive", "${id.takeLast(5)} $text")
 
         // GATTはデバイスごとに同時に1件だけ開始できます。ビジーなら同じ要求を再試行します。
-        private suspend fun perform(g: BluetoothGatt, start: () -> Boolean): Boolean =
+        private suspend fun perform(
+            g: BluetoothGatt,
+            needed: () -> Boolean = { true },
+            start: () -> Boolean,
+        ): Boolean =
             operations.withLock {
                 repeat(3) { attempt ->
-                    if (links[id] !== g) return false
+                    if (links[id] !== g || !needed()) return false
                     val done = CompletableDeferred<Boolean>()
                     completion = done
                     val launched =
@@ -146,7 +150,8 @@ class LiveService : Service() {
                 g.services.firstNotNullOfOrNull { it.getCharacteristic(requests) } ?: return false
             val data = byteArrayOf(2, opcode.toByte(), 0)
             log("send %02x".format(opcode))
-            return perform(g) {
+            // ほかの操作を待つ間に加熱が始まったら送りません。
+            return perform(g, ::resting) {
                 if (Build.VERSION.SDK_INT >= 33)
                     g.writeCharacteristic(
                         c,
@@ -327,6 +332,10 @@ class LiveService : Service() {
                 val previous = session.measuredAt
                 val event = session.accept(data, time)
                 show(g, session.measuredAt?.takeIf { it != previous })
+                // 回数の欄の有無を実機で確かめられるよう、時刻以外のヘッダーと吸引時刻を残します。
+                if (type == 0x36 && data.size == 20)
+                    log("header " + data.slice(6..13).joinToString(" ") { "%02x".format(it) })
+                if (recovered != null) log("draws ${recovered.event.puffTimes}")
                 if (recovered != null)
                     store.recover(recovered, settings().getLong("since", Long.MAX_VALUE))
                 if (event != null) store.finishLive(event, time)

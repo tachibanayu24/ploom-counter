@@ -48,8 +48,8 @@ internal class SessionHistory(private val device: String) {
         fun word(offset: Int) = Integer.toUnsignedLong(input.getInt(offset))
         fun short(offset: Int) = input.getShort(offset).toInt() and 65535
         val type = bytes[1].toInt()
+        // 状態の応答は履歴の途中にも届くため、時計だけを更新して履歴の並びは保ちます。
         if (type == 0x30 && bytes.size == 17) {
-            next = 0
             epoch = word(2).takeIf { it > 0 }?.let { now - it * 1000 }
             return null
         }

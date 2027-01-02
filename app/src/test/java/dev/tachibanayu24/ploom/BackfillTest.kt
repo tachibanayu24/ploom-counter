@@ -37,6 +37,13 @@ class BackfillTest {
     }
 
     @Test
+    fun clockInsideRecordKeepsIt() {
+        val decoder = SessionHistory("A")
+        val frames = listOf(clock, header, body[0], clock) + body.drop(1)
+        assertEquals(1, frames.mapNotNull { decoder.accept(it, now) }.single().puffs)
+    }
+
+    @Test
     fun rejectIncomplete() {
         for (frames in
             listOf(
