@@ -22,9 +22,9 @@ class DisplayTest {
         assertEquals(Phase.ACTIVE, s.phase)
         val event = send(0, 321000)!!
         assertEquals(Phase.READY, s.phase)
-        assertTrue(overlaps(event, 321000, listOf(Event("manual", "b", 280000))))
-        assertFalse(overlaps(event, 321000, listOf(Event("live:b:1", "b", 280000))))
-        assertFalse(overlaps(event, 321000, listOf(Event("manual", "a", 280000, EXCLUDED))))
+        assertTrue(duplicated(event, listOf(Event("manual", "b", 280000))))
+        assertFalse(duplicated(event, listOf(Event("live:b:1", "b", 280000))))
+        assertFalse(duplicated(event, listOf(Event("manual", "a", 280000, EXCLUDED))))
     }
 
     @Test

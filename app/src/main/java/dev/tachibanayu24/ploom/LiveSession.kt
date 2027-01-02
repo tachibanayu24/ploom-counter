@@ -88,14 +88,6 @@ fun duplicated(event: Event, near: List<Event>): Boolean {
     }
 }
 
-fun overlaps(event: Event, end: Long, history: List<Event>) =
-    history.any {
-        val manual = !it.automatic
-        it.state == COUNTED &&
-            (manual || it.device == event.device) &&
-            it.time in event.time - 30000..end
-    }
-
 data class DeviceStatus(
     val phase: Phase,
     val battery: Int?,

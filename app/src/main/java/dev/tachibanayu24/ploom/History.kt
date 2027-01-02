@@ -173,11 +173,11 @@ interface Store {
     suspend fun finishLive(event: Event, end: Long) {
         expire(end - 86400000L)
         if (revision(event.id) != null || linked(event.id)) return
-        val near = during(event.time - 30000, maxOf(end, event.time + 30000))
         val candidates = archives(event.device, event.time - 30000, event.time + 30000)
         // 同じセッションの本体履歴は重複として扱いません。
-        val others = near.filter { it.id !in candidates }
-        val state = if (overlaps(event, end, others)) REVIEW else event.state
+        val span = event.copy(seconds = ((end - event.time) / 1000).toInt())
+        val others = during(event.time - 600000, end + 30000).filter { it.id !in candidates }
+        val state = if (duplicated(span, others)) REVIEW else event.state
         if (candidates.isEmpty()) {
             add(listOf(event.copy(state = state)))
             return
@@ -194,8 +194,10 @@ interface Store {
             link(SessionLink(live.id, id))
             resolved(live.id, id)
             val archived = saved(id) ?: continue
-            if (revision(id) == 1L && live.liveState == COUNTED)
-                change(archived.copy(time = live.time, state = COUNTED))
+            // 未編集の本体履歴にだけ、終了時の判定を反映します。
+            if (revision(id) != 1L) continue
+            if (live.liveState == COUNTED) change(archived.copy(time = live.time, state = COUNTED))
+            else if (archived.state == COUNTED) change(archived.copy(state = REVIEW))
         }
     }
 

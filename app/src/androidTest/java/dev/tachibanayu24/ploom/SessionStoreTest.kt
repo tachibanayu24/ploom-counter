@@ -179,7 +179,7 @@ class SessionStoreTest {
         assertEquals(2, events.size)
         assertEquals(COUNTED, events.first().state)
         assertEquals(completed.time, events.first().time)
-        assertEquals(COUNTED, events.last().state)
+        assertEquals(REVIEW, events.last().state)
         assertEquals(2, pending().size)
     }
 
@@ -192,6 +192,26 @@ class SessionStoreTest {
         val late = this@SessionStoreTest.history.event.copy(id = "ble:aura:A:9:9", time = 1000000)
         recover(Recovered(late), 0)
         assertEquals(REVIEW, saved(late.id)?.state)
+    }
+
+    @Test
+    fun liveEndOverlappingARunningRecordStaysInReview() = checkStore {
+        add(listOf(live))
+        val late = this@SessionStoreTest.history.event.copy(id = "ble:aura:A:9:9", time = 200000)
+        recover(Recovered(late), 0)
+        assertEquals(REVIEW, saved(late.id)?.state)
+        finishLive(live.copy(id = "live:A:200000", time = 200000), 500000)
+        assertEquals(REVIEW, saved(late.id)?.state)
+        assertEquals(1, history().first().count { it.state == COUNTED })
+    }
+
+    @Test
+    fun manualEntryAddedBeforeLiveEndPutsTheArchiveInReview() = checkStore {
+        recover(this@SessionStoreTest.history, 0)
+        add(listOf(Event("manual", "", 250000)))
+        finishLive(live, 401000)
+        assertEquals(REVIEW, saved(this@SessionStoreTest.history.event.id)?.state)
+        assertNull(pending().single { it.id.startsWith("ble:") }.at)
     }
 
     @Test
