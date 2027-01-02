@@ -24,7 +24,8 @@ class LiveSession(private val device: String) {
         val value = bytes[2].toInt() and 255
         if (
             (bytes.size == 4 && bytes[1].toInt() == 0x3c ||
-                bytes.size == 7 && bytes[1].toInt() == 0x34) && value <= 100
+                charging && bytes.size == 7 && bytes[1].toInt() == 0x34 && bytes[3].toInt() == 6) &&
+                value <= 100
         ) {
             battery = value
             return null

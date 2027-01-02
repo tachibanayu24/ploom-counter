@@ -38,6 +38,8 @@ class DisplayTest {
         assertEquals(Phase.READY, s.phase)
         s.accept(byteArrayOf(3, 60, 85, 0), 6)
         assertEquals(85, s.battery)
+        s.accept(byteArrayOf(6, 52, 42, 6, 0, 0, 0), 7)
+        assertEquals(85, s.battery)
         s.accept(byteArrayOf(3, 60, -1, 0), 7)
         assertEquals(85, s.battery)
     }

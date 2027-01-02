@@ -7,7 +7,8 @@ data class Recovered(val event: Event, val duration: Long, val puffs: Int) {
     fun matches(other: Event): Boolean {
         if (other.automatic && other.device != event.device) return false
         if (other.id.startsWith("ble:")) return other.id == event.id
-        val grace = 90000L
+        if (other.automatic) return kotlin.math.abs(other.time - event.time) <= 30000
+        val grace = 30000L
         return other.time in event.time - grace..event.time + duration + grace
     }
 }
@@ -42,6 +43,7 @@ internal class SessionHistory(private val device: String) {
         when (type) {
             0x36 -> {
                 start = word(2)
+                // 続く2バイトは吸引回数と停止設定です。
                 duration = short(6)
                 number = word(14)
                 last = 0

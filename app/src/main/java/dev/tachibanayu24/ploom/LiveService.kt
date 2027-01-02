@@ -119,8 +119,8 @@ class LiveService : Service() {
             seenHeader = false
             scope.launch {
                 delay(5000)
-                if (g === links[id] && !seenHeader && session.phase == Phase.READY)
-                    request(g, false)
+                while (g === links[id] && !seenHeader && session.phase != Phase.READY) delay(2000)
+                if (g === links[id] && !seenHeader) request(g, false)
                 delay(15000)
                 readPending = false
             }

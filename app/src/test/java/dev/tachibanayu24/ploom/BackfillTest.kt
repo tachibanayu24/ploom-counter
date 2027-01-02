@@ -31,6 +31,8 @@ class BackfillTest {
         assertEquals(1, record.puffs)
         assertTrue(record.matches(Event("manual", "B", record.event.time + 285000)))
         assertFalse(record.matches(Event("manual", "B", record.event.time + 700000)))
+        assertFalse(record.matches(Event("live:A:later", "A", record.event.time + 360000)))
+        assertTrue(record.matches(Event("live:A:same", "A", record.event.time - 15000)))
         assertFalse(record.matches(Event("live:B:200", "B", record.event.time)))
     }
 

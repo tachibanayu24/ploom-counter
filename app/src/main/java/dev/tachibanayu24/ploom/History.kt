@@ -83,7 +83,7 @@ interface Store {
     suspend fun recover(record: Recovered) {
         val event = record.event
         if (revision(event.id) != null) return
-        val near = during(event.time - 90000, event.time + record.duration + 90000)
+        val near = during(event.time - 30000, event.time + record.duration + 30000)
         if (near.none(record::matches)) insert(listOf(event))
         // 既存の記録との照合結果も残し、再受信時に削除・訂正済みの履歴を復活させません。
         enqueue(Delivery(event.id, 1, null, false))
