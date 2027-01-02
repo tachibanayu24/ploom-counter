@@ -186,7 +186,14 @@ class LiveService : Service() {
 
         private fun show(g: BluetoothGatt, measurement: Long? = null) {
             val state =
-                DeviceStatus(session.phase, session.battery, session.health, finish, firmware)
+                DeviceStatus(
+                    session.phase,
+                    session.battery,
+                    session.health,
+                    finish,
+                    firmware,
+                    session.since,
+                )
             val old = listening[id]
             if (links[id] !== g) return
             if (old != state || measurement != null) saveInfo(id, state, measurement)
@@ -378,7 +385,7 @@ fun connectionLabel(states: Map<String, DeviceStatus>?): String =
     when {
         states == null -> "手動記録"
         states.isEmpty() -> "未接続"
-        states.values.any { it.phase == Phase.ACTIVE } -> "記録中"
+        states.values.any { it.phase == Phase.ACTIVE } -> "喫煙中"
         states.values.any { it.phase == Phase.WARMING } -> "予熱中"
         else -> "${states.size}台接続中"
     }
