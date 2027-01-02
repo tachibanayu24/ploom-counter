@@ -16,7 +16,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -93,7 +96,15 @@ fun Dashboard() {
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var draftTime by rememberSaveable { mutableLongStateOf(0L) }
-    val close = { page = null }
+    var focus by rememberSaveable { mutableStateOf<String?>(null) }
+    val close = {
+        focus = null
+        page = null
+    }
+    fun devicesPage(id: String?) {
+        focus = id
+        page = Page.DEVICES
+    }
     fun pick(date: LocalDate) {
         past = date.takeIf { it < today }?.toEpochDay()
     }
@@ -153,115 +164,144 @@ fun Dashboard() {
             .show()
     }
 
-    BoxWithConstraints(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+    val active = live?.values?.any { it.phase == Phase.ACTIVE || it.phase == Phase.WARMING } == true
+    BoxWithConstraints(
+        Modifier.fillMaxSize().backdrop(active).safeDrawingPadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
         val split = maxWidth >= 680.dp
-        val gutter = if (maxWidth < 380.dp) 16.dp else 24.dp
+        val gutter = if (maxWidth < 380.dp || split) 16.dp else 22.dp
+        val add = {
+            val t = ZonedDateTime.now()
+            draftTime = day.atTime(t.toLocalTime()).atZone(zone).toInstant().toEpochMilli()
+            page = Page.ADD
+        }
         val summary: @Composable () -> Unit = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column {
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    val tone =
-                        when {
-                            live == null -> dim
-                            live.isNullOrEmpty() -> warning
-                            else -> accent
-                        }
                     Row(
-                        Modifier.clip(CircleShape)
-                            .clickable { page = Page.DEVICES }
+                        Modifier.weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { calendar() }
                             .heightIn(min = 48.dp)
-                            .padding(horizontal = 4.dp),
+                            .padding(start = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            when {
-                                live == null -> Glyph.Edit
-                                live.isNullOrEmpty() -> Glyph.BluetoothSearching
-                                else -> Glyph.BluetoothConnected
-                            },
-                            null,
-                            Modifier.size(20.dp),
-                            tint = tone,
-                        )
-                        Text(
-                            connectionLabel(live),
-                            fontSize = 14.sp,
-                            color = tone,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Icon(Glyph.ExpandMore, null, Modifier.size(16.dp), tint = tone)
-                    }
-                    if (day != today) TextButton({ pick(today) }) { Text("今日") }
-                    Action(Glyph.Settings, "設定") { page = Page.SETTINGS }
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Action(Glyph.ChevronLeft, "前日") { pick(day.minusDays(1)) }
-                    TextButton(
-                        calendar,
-                        colors = ButtonDefaults.textButtonColors(contentColor = palette.onSurface),
                     ) {
                         Text(
                             if (day.year == today.year) day.title()
                             else "${day.year}年${day.title()}",
+                            Modifier.weight(1f, fill = false),
+                            fontSize = if (day.year == today.year) 23.sp else 18.sp,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 18.sp,
+                        )
+                        Icon(
+                            Glyph.ExpandMore,
+                            null,
+                            Modifier.padding(start = 5.dp).size(17.dp),
+                            tint = dim,
                         )
                     }
+                    Action(Glyph.ChevronLeft, "前日") { pick(day.minusDays(1)) }
                     Action(Glyph.ChevronRight, "翌日", day < today) { pick(day.plusDays(1)) }
+                    Action(Glyph.Settings, "設定") { page = Page.SETTINGS }
                 }
-                Meter(totals[day] ?: 0, limit, subtitle) { page = Page.LIMIT }
-                Spacer(Modifier.height(12.dp))
-                WeekChart(today, day, totals, ::pick)
+                Meter(today, day, totals, limit, subtitle, { page = Page.LIMIT }, ::pick)
+                HomeDevices(devices, live, ::devicesPage)
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier.clip(CircleShape)
+                            .clickable { devicesPage(null) }
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        val tone = if (live?.isEmpty() == true) warning else dim
+                        Icon(
+                            if (live?.isNotEmpty() == true) Glyph.BluetoothConnected
+                            else Glyph.Bluetooth,
+                            null,
+                            Modifier.size(16.dp),
+                            tint = tone,
+                        )
+                        Text(connectionLabel(live), fontSize = 13.sp, color = tone)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (day != today) TextButton({ pick(today) }) { Text("今日") }
+                    else
+                        Row(
+                            Modifier.clip(CircleShape)
+                                .clickable { page = Page.LIMIT }
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Glyph.Flag, null, Modifier.size(15.dp), tint = dim)
+                            Text(
+                                when {
+                                    limit == 0 -> "上限を設定"
+                                    span.size == limit -> "上限に到達"
+                                    span.size > limit -> "${span.size-limit}本超過"
+                                    else -> "上限 $limit 本"
+                                },
+                                fontSize = 13.sp,
+                                color = if (limit > 0 && span.size >= limit) palette.error else dim,
+                            )
+                        }
+                }
             }
         }
         val list: @Composable () -> Unit = {
-            Records(
-                entries,
-                devices,
-                zone,
-                add = {
-                    val t = ZonedDateTime.now()
-                    draftTime = day.atTime(t.toLocalTime()).atZone(zone).toInstant().toEpochMilli()
-                    page = Page.ADD
-                },
-                edit = {
-                    editingId = it.id
-                    page = Page.EDIT
-                },
-            )
+            Records(entries, devices, zone) {
+                editingId = it.id
+                page = Page.EDIT
+            }
+        }
+        @Composable
+        fun historyPane(modifier: Modifier, withSummary: Boolean) {
+            Box(modifier) {
+                Column(
+                    Modifier.fillMaxSize()
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            val start = (size.height - 111.dp.toPx()).coerceAtLeast(0f)
+                            drawRect(
+                                Brush.verticalGradient(
+                                    listOf(Color.Black, Color.Black.copy(.24f), Color.Transparent),
+                                    startY = start,
+                                    endY = size.height,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = gutter)
+                        .padding(top = 12.dp, bottom = 120.dp)
+                ) {
+                    if (withSummary) summary()
+                    list()
+                }
+                AddButton(Modifier.align(Alignment.BottomCenter), add)
+            }
         }
         if (split) {
-            Row(
-                Modifier.widthIn(max = 1120.dp).fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            Row(Modifier.widthIn(max = 1120.dp).fillMaxSize()) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(gutter)) {
                     summary()
                 }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(gutter)) {
-                    list()
-                }
+                Box(Modifier.width(.5.dp).fillMaxHeight().background(palette.onSurface.copy(.1f)))
+                historyPane(Modifier.weight(1f), false)
             }
         } else {
-            Column(
-                Modifier.widthIn(max = 540.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = gutter)
-                    .padding(top = 6.dp, bottom = 24.dp)
-            ) {
-                summary()
-                Rule()
-                list()
-            }
+            historyPane(Modifier.widthIn(max = 560.dp).fillMaxSize(), true)
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
@@ -305,7 +345,7 @@ fun Dashboard() {
             }
         Page.BOOK -> LogbookSettings(db, close)
         Page.DEVICES ->
-            DeviceDialog(devices, entries, live, toggle, close) { d ->
+            DeviceDialog(devices, entries, live, focus, toggle, close) { d ->
                 scope.launch {
                     db.save(d)
                     select(d.id)
@@ -341,30 +381,44 @@ fun Dashboard() {
 }
 
 @Composable
+private fun AddButton(modifier: Modifier, add: () -> Unit) {
+    Box(
+        modifier.fillMaxWidth().padding(top = 14.dp, bottom = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(74.dp)
+                .glass(CircleShape)
+                .clickable(onClick = add)
+                .padding(8.dp)
+                .background(accent, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Glyph.Add, "記録を追加", Modifier.size(31.dp), tint = palette.onPrimary)
+        }
+    }
+}
+
+@Composable
 private fun Records(
     entries: List<Event>,
     devices: List<Device>,
     zone: ZoneId,
-    add: () -> Unit,
     edit: (Event) -> Unit,
 ) {
     val review = entries.count { it.state == REVIEW }
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().padding(start = 5.dp, top = 16.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("記録", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text("記録", fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
         if (review > 0)
             Text(
                 "要確認 $review 件",
                 Modifier.padding(start = 12.dp),
                 color = warning,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
             )
-        Spacer(Modifier.weight(1f))
-        FilledIconButton(add, Modifier.size(48.dp), shape = CircleShape) {
-            Icon(Glyph.Add, "記録を追加", Modifier.size(26.dp))
-        }
     }
     if (entries.isEmpty()) {
         Box(
@@ -374,26 +428,27 @@ private fun Records(
             Text("記録はありません", color = dim, fontSize = 15.sp)
         }
     }
-    entries.forEachIndexed { index, e ->
+    entries.forEach { e ->
         val t = Instant.ofEpochMilli(e.time).atZone(zone)
         val excluded = e.state == EXCLUDED
+        val draws = e.draws
         Row(
             Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .clickable { edit(e) }
-                .heightIn(min = 58.dp)
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .heightIn(min = 53.dp)
+                .padding(horizontal = 6.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(15.dp),
         ) {
             Text(
                 t.format(clockFormat),
-                fontSize = 22.sp,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.Medium,
                 color = if (excluded) dim else palette.onSurface,
             )
             Text(
-                devices.find { it.id == e.device }?.name ?: "手動",
+                devices.firstOrNull { it.id == e.device }?.name ?: "手動",
                 Modifier.weight(1f),
                 color = dim,
                 maxLines = 1,
@@ -403,19 +458,28 @@ private fun Records(
             when (e.state) {
                 REVIEW -> Text("要確認", color = warning, fontSize = 14.sp)
                 EXCLUDED -> Text("除外", color = dim, fontSize = 14.sp)
-                else -> {
-                    e.draws?.let { Text("吸引 ${it.size}回", color = accent, fontSize = 14.sp) }
-                    val automatic = e.automatic
-                    Icon(
-                        if (automatic) Glyph.Bluetooth else Glyph.Edit,
-                        if (automatic) "自動記録" else "手動記録",
-                        Modifier.size(17.dp),
-                        tint = dim,
-                    )
-                }
+                else ->
+                    when {
+                        draws != null -> {
+                            if (
+                                LocalDensity.current.fontScale <= 1.15f &&
+                                    e.seconds != null &&
+                                    e.seconds > 0
+                            )
+                                PuffChart(
+                                    draws,
+                                    e.seconds,
+                                    Modifier.width(65.dp).height(18.dp),
+                                    compact = true,
+                                )
+                            Text("吸引 ${draws.size}回", color = dim, fontSize = 14.sp)
+                        }
+                        !e.automatic -> Icon(Glyph.Edit, "手動記録", Modifier.size(18.dp), tint = dim)
+                        e.seconds != null ->
+                            Text("${e.seconds/60}分${e.seconds%60}秒", color = dim, fontSize = 14.sp)
+                        else -> Icon(Glyph.Bluetooth, "自動記録", Modifier.size(18.dp), tint = dim)
+                    }
             }
-            Icon(Glyph.ChevronRight, null, Modifier.size(18.dp), tint = dim)
         }
-        if (index != entries.lastIndex) HorizontalDivider(color = palette.outlineVariant)
     }
 }

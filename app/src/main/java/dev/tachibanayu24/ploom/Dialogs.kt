@@ -24,6 +24,7 @@ fun DeviceDialog(
     saved: List<Device>,
     entries: List<Event>,
     live: Map<String, DeviceStatus>?,
+    focus: String?,
     toggle: () -> Unit,
     close: () -> Unit,
     choose: (Device) -> Unit,
@@ -88,17 +89,19 @@ fun DeviceDialog(
                 fontSize = 14.sp,
             )
         if (saved.isNotEmpty()) Rule()
-        saved.forEach { d ->
-            val count = entries.count { it.device == d.id && it.state == COUNTED }
-            val rename = {
-                label = d.name
-                id = d.id
-                editing = true
+        saved
+            .sortedByDescending { it.id == focus }
+            .forEach { d ->
+                val count = entries.count { it.device == d.id && it.state == COUNTED }
+                val rename = {
+                    label = d.name
+                    id = d.id
+                    editing = true
+                }
+                if (BluetoothAdapter.checkBluetoothAddress(d.id))
+                    DeviceCard(d, live?.get(d.id), count, d.id == focus, rename)
+                else Option(Glyph.Edit, d.name, "手動記録  ·  $count 本", tap = rename)
             }
-            if (BluetoothAdapter.checkBluetoothAddress(d.id))
-                DeviceCard(d, live?.get(d.id), count, rename)
-            else Option(Glyph.Edit, d.name, "手動記録  ·  $count 本", tap = rename)
-        }
         Rule()
         val pending = found.filterKeys { addr -> saved.none { it.id == addr } }
         if (pending.size > 1) {

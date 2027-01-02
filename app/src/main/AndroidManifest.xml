@@ -6,7 +6,7 @@
  <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <queries><package android:name="jp.myploom.app"/></queries>
- <application android:label="Ploom Counter" android:icon="@mipmap/launcher" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+ <application android:label="Ploom Counter" android:icon="@mipmap/launcher" android:allowBackup="false" android:theme="@style/CounterTheme">
   <receiver android:name=".ResumeReceiver" android:exported="false"><intent-filter>
    <action android:name="android.intent.action.BOOT_COMPLETED"/>
    <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>

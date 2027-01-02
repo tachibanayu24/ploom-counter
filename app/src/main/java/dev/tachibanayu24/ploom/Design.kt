@@ -7,6 +7,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -30,33 +33,79 @@ fun CounterTheme(content: @Composable () -> Unit) {
     val scheme =
         if (isSystemInDarkTheme())
             darkColorScheme(
-                surface = Color(0xff0c0f0e),
-                onSurface = Color(0xfff4f6f5),
-                onSurfaceVariant = Color(0xffa8afac),
-                surfaceContainer = Color(0xff191d1b),
-                surfaceContainerHigh = Color(0xff222725),
+                surface = Color(0xff202127),
+                onSurface = Color(0xfff5f5f7),
+                onSurfaceVariant = Color(0xffb9bac8),
+                surfaceContainer = Color(0xff2c2e38),
+                surfaceContainerHigh = Color(0xff393b48),
                 primary = Color(0xff83edbe),
                 onPrimary = Color(0xff053b2a),
                 primaryContainer = Color(0xff173d30),
                 tertiary = Color(0xffffbb80),
                 error = Color(0xffff9687),
-                outlineVariant = Color(0xff2f3532),
+                outlineVariant = Color(0xff40424d),
             )
         else
             lightColorScheme(
-                surface = Color(0xfffafbf9),
-                onSurface = Color(0xff131b18),
-                onSurfaceVariant = Color(0xff5c6561),
-                surfaceContainer = Color(0xffedf1ee),
-                surfaceContainerHigh = Color(0xffe6ebe8),
+                surface = Color(0xfff6f7fb),
+                onSurface = Color(0xff1e212c),
+                onSurfaceVariant = Color(0xff606573),
+                surfaceContainer = Color(0xffe9ebf3),
+                surfaceContainerHigh = Color(0xffe3e6f1),
                 primary = Color(0xff007557),
                 onPrimary = Color.White,
                 primaryContainer = Color(0xffc8f6e3),
                 tertiary = Color(0xffa34b00),
                 error = Color(0xffb43220),
-                outlineVariant = Color(0xffdfe5e1),
+                outlineVariant = Color(0xffdce0eb),
             )
     MaterialTheme(colorScheme = scheme, content = content)
+}
+
+@Composable
+fun Modifier.backdrop(active: Boolean): Modifier {
+    val night = isSystemInDarkTheme()
+    val top = if (night) Color(0xff25262d) else Color(0xfff8f9fd)
+    val base = if (night) Color(0xff1c1d23) else Color(0xfff1f2f9)
+    val light =
+        when {
+            active -> Color(0xfff37e59)
+            night -> Color(0xff687dff)
+            else -> Color(0xff90a9ff)
+        }
+    return background(Brush.verticalGradient(listOf(top, base))).drawBehind {
+        drawRect(
+            Brush.radialGradient(
+                listOf(light.copy(alpha = if (night) .27f else .23f), Color.Transparent),
+                Offset(size.width * .87f, size.height * .10f),
+                size.minDimension * .78f,
+            )
+        )
+        drawRect(
+            Brush.radialGradient(
+                listOf(Color(0x1f966eff), Color.Transparent),
+                Offset(size.width * .24f, size.height),
+                size.minDimension * .85f,
+            )
+        )
+    }
+}
+
+@Composable
+fun Modifier.glass(shape: androidx.compose.ui.graphics.Shape): Modifier {
+    val dark = isSystemInDarkTheme()
+    val tint =
+        if (dark) listOf(Color(0x25ffffff), Color(0x0fffffff))
+        else listOf(Color(0xdaffffff), Color(0x78ffffff))
+    return clip(shape)
+        .background(Brush.linearGradient(tint))
+        .border(
+            .7.dp,
+            Brush.verticalGradient(
+                listOf(Color.White.copy(if (dark) .33f else 1f), Color.White.copy(.1f))
+            ),
+            shape,
+        )
 }
 
 val clockFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.JAPAN)
