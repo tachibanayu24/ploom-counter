@@ -137,7 +137,7 @@ fun EditPanel(
         )
         SessionSummary(event)
         if (event.state == REVIEW)
-            Text("途中終了や重複の可能性があるため、本数に含めていません。", Modifier.padding(8.dp), color = warning)
+            Text("ほかの記録と時間が重なるため、本数に含めていません。", Modifier.padding(8.dp), color = warning)
         TimeOption(time) {
             if (it.toInstant() > Instant.now()) error = true
             else change(event.copy(time = it.toInstant().toEpochMilli()))

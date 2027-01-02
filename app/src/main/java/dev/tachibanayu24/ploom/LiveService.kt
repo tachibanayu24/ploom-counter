@@ -365,7 +365,8 @@ class LiveService : Service() {
                         sync(g)
                     }
                 }
-                if (event == null) return@launch
+                // 本体履歴だけで本数が変わることもあるため、どちらの場合も表示と同期を更新します。
+                if (event == null && recovered == null) return@launch
                 schedule(applicationContext)
                 Counter().updateAll(applicationContext)
                 Square().updateAll(applicationContext)

@@ -170,7 +170,7 @@ class SessionStoreTest {
         val completed = live.copy(id = "live:A:128000", time = 128000)
         finishLive(completed, 429000)
         assertEquals(2, history().first().size)
-        assertTrue(history().first().all { it.state == REVIEW })
+        assertTrue(history().first().all { it.state == COUNTED })
         finishLive(
             live.copy(id = "live:A:94000", time = 94000, state = REVIEW, seconds = 8),
             102000,
@@ -180,7 +180,49 @@ class SessionStoreTest {
         assertEquals(COUNTED, events.first().state)
         assertEquals(completed.time, events.first().time)
         assertEquals(REVIEW, events.last().state)
-        assertEquals(1, pending().size)
+        assertEquals(2, pending().size)
+    }
+
+    @Test
+    fun unpairedHistoryIsCountedUnlessItOverlapsACountedRecord() = checkStore {
+        recover(this@SessionStoreTest.history, 0)
+        assertEquals(COUNTED, history().first().single().state)
+        assertEquals(105L, pending().single().at)
+        add(listOf(Event("live:A:900000", "A", 900000, COUNTED, 300)))
+        val late = this@SessionStoreTest.history.event.copy(id = "ble:aura:A:9:9", time = 1000000)
+        recover(Recovered(late), 0)
+        assertEquals(REVIEW, saved(late.id)?.state)
+    }
+
+    @Test
+    fun liveEndOverlappingARunningRecordStaysInReview() = checkStore {
+        add(listOf(live))
+        val late = this@SessionStoreTest.history.event.copy(id = "ble:aura:A:9:9", time = 200000)
+        recover(Recovered(late), 0)
+        assertEquals(REVIEW, saved(late.id)?.state)
+        finishLive(live.copy(id = "live:A:200000", time = 200000), 500000)
+        assertEquals(REVIEW, saved(late.id)?.state)
+        assertEquals(1, history().first().count { it.state == COUNTED })
+    }
+
+    @Test
+    fun manualEntryAddedBeforeLiveEndPutsTheArchiveInReview() = checkStore {
+        recover(this@SessionStoreTest.history, 0)
+        add(listOf(Event("manual", "", 250000)))
+        finishLive(live, 401000)
+        assertEquals(REVIEW, saved(this@SessionStoreTest.history.event.id)?.state)
+        assertNull(pending().single { it.id.startsWith("ble:") }.at)
+    }
+
+    @Test
+    fun earlierUncertainRecordsAreCountedOnce() = checkStore {
+        val short = live.copy(seconds = 8, state = REVIEW)
+        val doubled = live.copy(id = "live:A:700000", time = 700000, state = REVIEW)
+        add(listOf(short, doubled, Event("manual", "", 800000)))
+        countUncertain()
+        assertEquals(COUNTED, saved(short.id)?.state)
+        assertEquals(REVIEW, saved(doubled.id)?.state)
+        assertEquals(2L, revision(short.id))
     }
 
     @Test

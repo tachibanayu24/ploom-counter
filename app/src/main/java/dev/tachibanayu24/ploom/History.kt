@@ -153,8 +153,16 @@ interface Store {
             link(SessionLink(candidate, event.id))
             attach(candidate, requireNotNull(event.seconds), requireNotNull(event.puffTimes))
         } else if (manual.none(record::matches)) {
-            insert(listOf(event))
+            // 本体に残る履歴は実際の加熱なので数えます。重なる記録があるときだけ確認に回します。
+            // 先に始まって続いている記録も重なりの対象なので、最長の加熱時間だけ前から探します。
+            val running = during(event.time - 600000, event.time + record.duration)
+            val state = if (duplicated(event, running)) REVIEW else COUNTED
+            insert(listOf(event.copy(state = state)))
             defer(PendingSession(event.id, event.device, event.time))
+            if (state == COUNTED) {
+                enqueue(Delivery(event.id, 1, event.time / 1000, true))
+                return
+            }
         }
         // 既存の記録との照合結果も残し、再受信時に削除・訂正済みの履歴を復活させません。
         enqueue(Delivery(event.id, 1, null, false))
@@ -165,9 +173,11 @@ interface Store {
     suspend fun finishLive(event: Event, end: Long) {
         expire(end - 86400000L)
         if (revision(event.id) != null || linked(event.id)) return
-        val near = during(event.time - 30000, maxOf(end, event.time + 30000))
-        val state = if (overlaps(event, end, near)) REVIEW else event.state
         val candidates = archives(event.device, event.time - 30000, event.time + 30000)
+        // 同じセッションの本体履歴は重複として扱いません。
+        val span = event.copy(seconds = ((end - event.time) / 1000).toInt())
+        val others = during(event.time - 600000, end + 30000).filter { it.id !in candidates }
+        val state = if (duplicated(span, others)) REVIEW else event.state
         if (candidates.isEmpty()) {
             add(listOf(event.copy(state = state)))
             return
@@ -184,8 +194,23 @@ interface Store {
             link(SessionLink(live.id, id))
             resolved(live.id, id)
             val archived = saved(id) ?: continue
-            if (archived.state == REVIEW && revision(id) == 1L && live.liveState == COUNTED)
-                change(archived.copy(time = live.time, state = COUNTED))
+            // 未編集の本体履歴にだけ、終了時の判定を反映します。
+            if (revision(id) != 1L) continue
+            if (live.liveState == COUNTED) change(archived.copy(time = live.time, state = COUNTED))
+            else if (archived.state == COUNTED) change(archived.copy(state = REVIEW))
+        }
+    }
+
+    @Query("SELECT * FROM Event WHERE state=$REVIEW ORDER BY time")
+    suspend fun uncertain(): List<Event>
+
+    // 以前の版が判断を保留した記録を、重なる記録が無ければ本数に含めます。
+    @Transaction
+    suspend fun countUncertain() {
+        for (event in uncertain()) {
+            val end = event.time + (event.seconds ?: 0) * 1000L
+            val near = during(event.time - 600000, end + 30000)
+            if (!duplicated(event, near)) change(event.copy(state = COUNTED))
         }
     }
 

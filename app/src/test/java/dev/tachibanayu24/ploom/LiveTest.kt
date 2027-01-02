@@ -18,12 +18,25 @@ class LiveTest {
         state(a, 4, 24500)
         state(b, 2, 25000)
         state(b, 4, 48000)
-        assertEquals(REVIEW, state(b, 0, 54000)?.state)
-        for (i in 3..8) a.accept(byteArrayOf(2, -16, i.toByte()), 30000L * i)
+        assertEquals(COUNTED, state(b, 0, 54000)?.state)
         assertEquals(Event("live:a:24500", "a", 24500L, seconds = 300), state(a, 0, 324570))
         assertNull(state(a, 0, 324600))
         state(a, 4, 500000)
-        assertEquals(REVIEW, state(a, 0, 800000)?.state)
+        assertEquals(COUNTED, state(a, 0, 800000)?.state)
+    }
+
+    @Test
+    fun overlappingCountedRecordsAreDuplicates() {
+        val event = Event("ble:aura:a:1:1", "a", 100000, REVIEW, 300)
+        fun other(id: String, device: String, time: Long, seconds: Int? = null) =
+            Event(id, device, time, COUNTED, seconds)
+        assertTrue(duplicated(event, listOf(other("live:a:200000", "a", 200000, 300))))
+        assertTrue(duplicated(event, listOf(other("manual", "", 420000))))
+        assertFalse(duplicated(event, listOf(other("live:a:90000", "a", 90000, 8))))
+        assertFalse(duplicated(event, listOf(other("live:b:200000", "b", 200000, 300))))
+        assertFalse(duplicated(event, listOf(other("manual", "", 440000))))
+        assertFalse(duplicated(event, listOf(event.copy(state = COUNTED))))
+        assertFalse(duplicated(event, listOf(other("manual", "", 200000).copy(state = EXCLUDED))))
     }
 
     @Test

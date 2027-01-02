@@ -28,7 +28,7 @@
 
 A foreground service listens for session events and reconnects to each registered device. You can leave the app closed. After a reboot or app update, the service tries to resume automatically. If the app shows **Recording stopped** (自動記録 停止中), open Devices and tap **Resume automatic recording** (自動記録を再開).
 
-**Sessions can be missed while the phone is out of range.** A disconnected device (未接続) cannot send live updates. The app can recover some sessions after reconnecting. Unmatched records appear under **Needs review** (要確認) and stay out of the count until you confirm them.
+**Sessions can be missed while the phone is out of range.** A disconnected device (未接続) cannot send live updates. After reconnecting, the app can recover only the oldest session the device still holds, and it counts that session.
 
 ## Home screen widgets
 
@@ -54,9 +54,9 @@ Both widgets use the phone's local time and omit excluded entries and sessions a
 
 ## How counting works
 
-The app uses the heating cycle to infer when a stick was used. A live session counts automatically when the device reaches the ready state within 90 seconds of starting preheat, stays ready for 290–310 seconds and reports at least two advances in heating progress. Opening the cover or plugging in a charger alone never adds a stick.
+The app uses the heating cycle to infer when a stick was used. A live session counts as soon as the device reaches the ready state and then returns to standby, even when it ends early, because a heated stick is spent. A session found only in the device record counts too. Opening the cover or plugging in a charger alone never adds a stick.
 
-Short cycles and possible duplicates go to review. A missing end event can leave a session unrecorded. A full cycle can still count if the stick was inserted backwards. Other heating modes may require manual confirmation.
+Only possible duplicates go to review (要確認): an automatic entry that overlaps a manual entry or another counted entry from the same device. A missing end event can leave a session unrecorded. Heating without a stick counts as one.
 
 Puff counts come from the nonzero time offsets in a complete device record. In one comparison, a hand tally of 17 puffs corresponded to 15 recorded offsets. **Puff data unavailable** (吸引 未取得) means the app has no timing data for that entry.
 

@@ -60,6 +60,13 @@ fun Dashboard() {
     val live by LiveService.status.collectAsState()
     var enabled by remember { mutableStateOf(ctx.settings().getBoolean("recording", false)) }
     LaunchedEffect(Unit) {
+        // 判断を保留していた以前の記録を、一度だけ本数に含め直します。
+        if (!ctx.settings().getBoolean("recounted", false)) {
+            db.countUncertain()
+            ctx.settings().edit().putBoolean("recounted", true).apply()
+            Counter().updateAll(ctx)
+            Square().updateAll(ctx)
+        }
         schedule(ctx)
         if (live == null) ctx.resumeRecording()
         while (true) {
