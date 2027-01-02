@@ -3,16 +3,8 @@ package dev.tachibanayu24.ploom
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.*
-import androidx.glance.action.*
 import androidx.glance.appwidget.*
-import androidx.glance.appwidget.components.*
-import androidx.glance.layout.*
-import androidx.glance.text.*
-import androidx.glance.unit.ColorProvider
 import java.time.*
 import kotlinx.coroutines.*
 
@@ -64,54 +56,7 @@ open class Counter(private val square: Boolean = false) : GlanceAppWidget() {
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
             val num = count(events, LocalDate.now(), ZoneId.systemDefault())
-            val value =
-                if (events.none { it.date(ZoneId.systemDefault()) == LocalDate.now() }) "–"
-                else num.toString()
-            if (square) {
-                Tile(value, num, max)
-                return@provideContent
-            }
-            val wide = LocalSize.current.width >= 100.dp
-            val tint =
-                when {
-                    max == 0 ->
-                        ColorProvider(Color(context.getColor(android.R.color.system_accent1_200)))
-                    num >= max -> ColorProvider(Color(0xffff9988))
-                    num >= max * .8 -> ColorProvider(Color(0xffffca87))
-                    else ->
-                        ColorProvider(Color(context.getColor(android.R.color.system_accent1_200)))
-                }
-            Column(
-                GlanceModifier.fillMaxSize()
-                    .background(
-                        ColorProvider(Color(context.getColor(android.R.color.system_neutral1_900)))
-                    )
-                    .cornerRadius(22.dp)
-                    .clickable(actionStartActivity<MainActivity>())
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    if (wide && max > 0) "$value / $max" else value,
-                    style =
-                        TextStyle(
-                            color = tint,
-                            fontSize = if (wide) 22.sp else 19.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                    maxLines = 1,
-                )
-                if (max > 0) {
-                    Spacer(GlanceModifier.height(3.dp))
-                    LinearProgressIndicator(
-                        (num.toFloat() / max).coerceAtMost(1f),
-                        GlanceModifier.fillMaxWidth().height(4.dp),
-                        color = tint,
-                        backgroundColor = ColorProvider(Color(0xff59605e)),
-                    )
-                }
-            }
+            Tile(num, max, square)
         }
     }
 }

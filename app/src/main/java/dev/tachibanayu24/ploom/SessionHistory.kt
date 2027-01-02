@@ -1,0 +1,77 @@
+package dev.tachibanayu24.ploom
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+data class Recovered(val event: Event, val duration: Long, val puffs: Int) {
+    fun matches(other: Event): Boolean {
+        if (other.automatic && other.device != event.device) return false
+        if (other.id.startsWith("ble:")) return other.id == event.id
+        val grace = 90000L
+        return other.time in event.time - grace..event.time + duration + grace
+    }
+}
+
+// 時刻はデバイスごとに補正します。途中で切れた履歴や現在時刻の基準がない履歴は採用しません。
+internal class SessionHistory(private val device: String) {
+    private var epoch: Long? = null
+    private var next = 0
+    private var start = 0L
+    private var duration = 0
+    private var number = 0L
+    private var puffs = 0
+    private var last = 0
+
+    fun accept(bytes: ByteArray, now: Long): Recovered? {
+        if (bytes.size < 3 || bytes[0].toInt() != bytes.size - 1) return null
+        val input = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        fun word(offset: Int) = Integer.toUnsignedLong(input.getInt(offset))
+        fun short(offset: Int) = input.getShort(offset).toInt() and 65535
+        val type = bytes[1].toInt()
+        if (type == 0x30 && bytes.size == 17) {
+            next = 0
+            epoch = word(2).takeIf { it > 0 }?.let { now - it * 1000 }
+            return null
+        }
+        if (type !in 0x36..0x3a) return null
+        if (bytes.size != (if (type == 0x39) 16 else 20) || type != 0x36 && next != type) {
+            next = 0
+            return null
+        }
+        next = type + 1
+        when (type) {
+            0x36 -> {
+                start = word(2)
+                duration = short(6)
+                number = word(14)
+                last = 0
+                puffs = 0
+            }
+            in 0x37..0x39 ->
+                for (i in 2 until bytes.size step 2) {
+                    val offset = short(i)
+                    if (offset == 0) continue
+                    if (offset <= last || offset > duration) {
+                        next = 0
+                        return null
+                    }
+                    last = offset
+                    puffs++
+                }
+            0x3a -> {
+                next = 0
+                val at = (epoch ?: return null) + start * 1000
+                if (
+                    start == 0L ||
+                        duration !in 1..600 ||
+                        at !in now - 86400000L..now ||
+                        at + duration * 1000 > now + 30000
+                )
+                    return null
+                val key = "ble:aura:$device:$start:$number"
+                return Recovered(Event(key, device, at, REVIEW), duration * 1000L, puffs)
+            }
+        }
+        return null
+    }
+}

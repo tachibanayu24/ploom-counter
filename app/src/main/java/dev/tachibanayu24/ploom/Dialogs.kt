@@ -10,8 +10,9 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.*
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.*
@@ -22,15 +23,18 @@ import org.json.*
 fun DeviceDialog(
     saved: List<Device>,
     entries: List<Event>,
+    live: Map<String, DeviceStatus>?,
+    toggle: () -> Unit,
     close: () -> Unit,
     choose: (Device) -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var scanning by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("登録は記録の分類に使います。自動同期は未対応です。") }
+    var message by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
     var id by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
     val found = remember { mutableStateMapOf<String, String>() }
     val request =
         rememberLauncherForActivityResult(RequestMultiplePermissions()) {
@@ -73,82 +77,127 @@ fun DeviceDialog(
             }
         }
     }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("デバイス") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                saved.forEach { d ->
-                    Row(Modifier.fillMaxWidth()) {
-                        TextButton({ choose(d) }, Modifier.weight(1f)) {
-                            Text(
-                                d.name +
-                                    (if (d.id.contains(":")) " · " + d.id.takeLast(5) else "") +
-                                    "  " +
-                                    entries.count { it.device == d.id && it.state == COUNTED } +
-                                    "本"
-                            )
-                        }
-                        TextButton({
-                            label = d.name
-                            id = d.id
-                        }) {
-                            Text("編集")
-                        }
+    Panel("デバイス", close) {
+        if (saved.any { BluetoothAdapter.checkBluetoothAddress(it.id) })
+            RecordingSwitch(live != null, toggle)
+        if (live != null && live.isEmpty())
+            Text(
+                "未接続の間は自動記録できません。Bluetoothと本体の状態を確認してください。",
+                Modifier.padding(8.dp),
+                color = warning,
+                fontSize = 14.sp,
+            )
+        if (saved.isNotEmpty()) Rule()
+        saved.forEach { d ->
+            val info = live?.get(d.id)
+            val phase = info?.phase
+            val count = entries.count { it.device == d.id && it.state == COUNTED }
+            Row(
+                Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    if (phase != null) Glyph.BluetoothConnected else Glyph.Bluetooth,
+                    null,
+                    tint = if (phase != null) accent else dim,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(d.name, fontSize = 16.sp)
+                    val detail =
+                        if (!BluetoothAdapter.checkBluetoothAddress(d.id)) "手動記録"
+                        else
+                            listOfNotNull(
+                                    if (live != null) phase?.label ?: "未接続" else null,
+                                    info?.battery?.let { "$it%" },
+                                    d.id.takeLast(5),
+                                )
+                                .joinToString("  ·  ")
+                    Text(detail, fontSize = 13.sp, color = if (phase != null) accent else dim)
+                }
+                Text("$count 本", color = dim, fontSize = 14.sp)
+                Action(Glyph.Edit, "${d.name}の名前を変更") {
+                    label = d.name
+                    id = d.id
+                    editing = true
+                }
+            }
+        }
+        Rule()
+        val pending = found.filterKeys { addr -> saved.none { it.id == addr } }
+        if (pending.size > 1) {
+            Option(Glyph.Add, "まとめて登録", "${pending.size}台") {
+                val batch =
+                    pending.keys.sorted().mapIndexed { i, key ->
+                        Device(key, "Ploom " + (saved.size + i + 1))
                     }
+                scope.launch {
+                    DatabaseFile.open(ctx).register(batch)
+                    message = "登録しました"
                 }
-                Text(message)
-                TextButton(
-                    { request.launch(arrayOf(BLUETOOTH_SCAN, BLUETOOTH_CONNECT)) },
-                    enabled = !scanning,
-                ) {
-                    Text("近くのPloomを検索")
-                }
-                val pending = found.filterKeys { addr -> saved.none { it.id == addr } }
-                if (pending.size > 1) {
-                    TextButton({
-                        val batch =
-                            pending.keys.sorted().mapIndexed { index, key ->
-                                Device(key, "Ploom " + (saved.size + index + 1))
-                            }
-                        scope.launch {
-                            DatabaseFile.open(ctx).register(batch)
-                            message = "登録しました。使うデバイスを選択してください"
-                        }
-                    }) {
-                        Text("まとめて登録（${pending.size}台）")
-                    }
-                }
-                pending.forEach { (addr, name) ->
-                    TextButton({
-                        id = addr
-                        label = "Ploom " + (saved.size + 1)
-                    }) {
-                        Text(name)
-                    }
-                }
-                if (id.isNotBlank())
-                    Text("選択中　" + (found[id] ?: saved.find { it.id == id }?.name.orEmpty()))
+            }
+        }
+        pending.forEach { (addr, name) ->
+            Option(Glyph.Bluetooth, name) {
+                id = addr
+                label = "Ploom " + (saved.size + 1)
+                editing = true
+            }
+        }
+        Primary(if (scanning) "検索中…" else "近くのPloomを検索", !scanning) {
+            request.launch(arrayOf(BLUETOOTH_SCAN, BLUETOOTH_CONNECT))
+        }
+        if (!scanning && message.isNotEmpty())
+            Text(message, Modifier.padding(8.dp), fontSize = 14.sp, color = dim)
+        TextButton(
+            {
+                id = ""
+                label = ""
+                editing = true
+            },
+            Modifier.fillMaxWidth(),
+        ) {
+            Text("手動記録用の名前を追加")
+        }
+        if (
+            saved.none { BluetoothAdapter.checkBluetoothAddress(it.id) } || live?.isEmpty() == true
+        ) {
+            Text(
+                "自動記録にはMy Ploomでの初回ペアリングが必要です。",
+                Modifier.padding(8.dp),
+                fontSize = 14.sp,
+                color = dim,
+            )
+            val intent = ctx.packageManager.getLaunchIntentForPackage("jp.myploom.app")
+            if (intent != null) Option(Glyph.OpenInNew, "My Ploomを開く") { ctx.startActivity(intent) }
+        }
+    }
+    if (editing)
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("デバイス名") },
+            text = {
                 OutlinedTextField(
                     label,
                     { label = it.take(24) },
                     singleLine = true,
-                    label = { Text("名前") },
                     placeholder = { Text("自宅用") },
                 )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                { choose(Device(id.ifBlank { UUID.randomUUID().toString() }, label.trim())) },
-                enabled =
-                    label.isNotBlank() && saved.none { it.id != id && it.name == label.trim() },
-            ) {
-                Text("保存")
-            }
-        },
-        dismissButton = { TextButton(close) { Text("閉じる") } },
-    )
+            },
+            confirmButton = {
+                TextButton(
+                    {
+                        choose(Device(id.ifBlank { UUID.randomUUID().toString() }, label.trim()))
+                        editing = false
+                    },
+                    enabled =
+                        label.isNotBlank() && saved.none { it.id != id && it.name == label.trim() },
+                ) {
+                    Text("保存")
+                }
+            },
+            dismissButton = { TextButton({ editing = false }) { Text("キャンセル") } },
+        )
 }
 
 @Composable
@@ -211,9 +260,7 @@ fun Export(history: List<Event>, devices: List<Device>, finish: (String) -> Unit
                         finish(if (ok) "記録を書き出しました" else "保存できませんでした")
                     }
             }
-        TextButton({ launcher.launch("ploom-counter.$format") }) {
-            Text(format.uppercase() + "で保存")
-        }
+        TextButton({ launcher.launch("ploom-counter.$format") }) { Text(format.uppercase()) }
     }
     Row {
         option("csv", "text/csv")
@@ -227,64 +274,71 @@ fun LogbookSettings(store: Store, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val file = context.destination()
     val pending by remember { store.waiting() }.collectAsState(0)
-    var origin by remember {
-        mutableStateOf(if (file.exists()) file.useLines { it.firstOrNull().orEmpty() } else "")
-    }
+    var origin by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Logbook") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(if (file.exists()) "未送信 $pending 件" else "連携すると過去の記録を含む喫煙時刻と訂正を送信します")
-                OutlinedTextField(
-                    origin,
-                    { origin = it.trim().trimEnd('/') },
-                    label = { Text("https://…") },
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    token,
-                    { token = it.trim() },
-                    label = { Text("書き込み用トークン") },
-                    singleLine = true,
-                    visualTransformation =
-                        androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                )
-                if (file.exists()) {
-                    TextButton({
-                        schedule(context)
-                        close()
-                    }) {
-                        Text("今すぐ同期")
-                    }
-                    TextButton({
-                        file.delete()
-                        val work = androidx.work.WorkManager.getInstance(context)
-                        work.cancelUniqueWork("logbook")
-                        work.cancelUniqueWork("logbook-retry")
-                        close()
-                    }) {
-                        Text("連携を解除")
-                    }
+    var detach by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    Panel("Logbook", close) {
+        if (file.isFile) {
+            Text(
+                if (pending == 0) "同期済み" else "未送信 $pending 件",
+                Modifier.padding(8.dp),
+                color = if (pending == 0) accent else dim,
+            )
+            Option(Glyph.Sync, "今すぐ同期") {
+                schedule(context)
+                close()
+            }
+            Rule()
+            Option(Glyph.RemoveCircleOutline, "連携を解除", tint = palette.error) { detach = true }
+        } else {
+            Text("連携すると、過去の記録を含む喫煙時刻と訂正を送信します。", Modifier.padding(8.dp), color = dim)
+            OutlinedTextField(
+                origin,
+                { origin = it.trim().trimEnd('/') },
+                Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                label = { Text("LogbookのURL") },
+                placeholder = { Text("https://…") },
+                singleLine = true,
+            )
+            OutlinedTextField(
+                token,
+                { token = it.trim() },
+                Modifier.fillMaxWidth(),
+                label = { Text("書き込み用トークン") },
+                singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            )
+            Primary(
+                "連携する",
+                !saving && validOrigin(origin) && token.matches(Regex("[A-Za-z0-9._~-]{32,256}")),
+            ) {
+                saving = true
+                scope.launch {
+                    file.writeText(origin + "\n" + token)
+                    store.resend()
+                    schedule(context)
+                    close()
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                {
-                    scope.launch {
-                        file.writeText(origin + "\n" + token)
-                        store.resend()
-                        schedule(context)
-                        close()
-                    }
-                },
-                enabled = validOrigin(origin) && token.matches(Regex("[A-Za-z0-9._~-]{32,256}")),
-            ) {
-                Text("連携する")
-            }
-        },
-        dismissButton = { TextButton(close) { Text("閉じる") } },
-    )
+        }
+    }
+    if (detach)
+        AlertDialog(
+            onDismissRequest = { detach = false },
+            title = { Text("連携を解除しますか？") },
+            text = { Text("Logbookに送信した記録は残ります。") },
+            confirmButton = {
+                TextButton({
+                    file.delete()
+                    val work = androidx.work.WorkManager.getInstance(context)
+                    work.cancelUniqueWork("logbook")
+                    work.cancelUniqueWork("logbook-retry")
+                    close()
+                }) {
+                    Text("解除", color = palette.error)
+                }
+            },
+            dismissButton = { TextButton({ detach = false }) { Text("キャンセル") } },
+        )
 }

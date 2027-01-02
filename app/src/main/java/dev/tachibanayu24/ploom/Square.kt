@@ -18,44 +18,81 @@ class SquareReceiver : CounterReceiver() {
 class Square : Counter(true)
 
 @Composable
-fun Tile(value: String, n: Int, max: Int) {
-    val size = minOf(LocalSize.current.width, LocalSize.current.height)
-    val picture = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(picture)
-    val brush = Paint(Paint.ANTI_ALIAS_FLAG)
-    brush.color = 0xff10342f.toInt()
-    canvas.drawRoundRect(0f, 0f, 320f, 320f, 80f, 80f, brush)
-    val ink =
-        when {
-            max > 0 && n >= max -> 0xffff9f8a.toInt()
-            max > 0 && n >= max * .8 -> 0xffffca87.toInt()
-            else -> 0xffb3f9d6.toInt()
+fun Tile(n: Int, limit: Int, square: Boolean) {
+    val w = LocalSize.current.width.takeIf { it.value > 0 } ?: 60.dp
+    val h = LocalSize.current.height.takeIf { it.value > 0 } ?: 60.dp
+    val compact = square || w < h * 1.45f
+    val height = minOf(w, h)
+    val width = if (compact) height else w
+    val ratio = (width.value / height.value).coerceIn(1f, 6f)
+    val picture =
+        androidx.compose.runtime.remember(n, limit, ratio, compact) {
+            drawTile(n, limit, ratio, compact)
         }
-    if (max > 0) {
-        brush.style = Paint.Style.STROKE
-        brush.strokeWidth = 15f
-        brush.strokeCap = Paint.Cap.ROUND
-        brush.color = 0xff34564e.toInt()
-        val ring = RectF(41f, 41f, 279f, 279f)
-        canvas.drawArc(ring, 130f, 280f, false, brush)
-        brush.color = ink
-        if (n > 0)
-            canvas.drawArc(ring, 130f, 280f * (n.toFloat() / max).coerceAtMost(1f), false, brush)
-    }
-    brush.style = Paint.Style.FILL
-    brush.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-    brush.textSize = if (max > 0) 136f else 162f
-    brush.color = ink
-    brush.textAlign = Paint.Align.CENTER
-    val width = brush.measureText(value)
-    if (width > 185f) brush.textSize *= 185f / width
-    canvas.drawText(value, 160f, 160f - (brush.ascent() + brush.descent()) / 2, brush)
-    Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(
+        GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>()),
+        contentAlignment = Alignment.Center,
+    ) {
         Image(
             ImageProvider(picture),
-            if (max > 0) "$value 本、上限 $max 本" else "$value 本",
-            GlanceModifier.size(if (size.value > 0) size else 52.dp)
-                .clickable(actionStartActivity<MainActivity>()),
+            if (limit > 0) "$n 本、上限 $limit 本" else "$n 本",
+            GlanceModifier.width(width).height(height),
         )
     }
+}
+
+private fun drawTile(n: Int, limit: Int, ratio: Float, compact: Boolean): Bitmap {
+    val picture = Bitmap.createBitmap((256 * ratio).toInt(), 256, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(picture)
+    val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+    val w = picture.width.toFloat()
+    brush.color = 0xff11231e.toInt()
+    canvas.drawRoundRect(0f, 0f, w, 256f, 68f, 68f, brush)
+    val ink =
+        when {
+            limit > 0 && n >= limit -> 0xffff9687.toInt()
+            limit > 0 && n * 5 >= limit * 4 -> 0xffffbb80.toInt()
+            else -> 0xff83edbe.toInt()
+        }
+    val fraction = if (limit > 0) (n.toFloat() / limit).coerceAtMost(1f) else 0f
+    if (limit > 0) {
+        brush.style = Paint.Style.STROKE
+        brush.strokeWidth = 12f
+        brush.strokeCap = Paint.Cap.ROUND
+        fun meter(portion: Float, color: Int) {
+            brush.color = color
+            if (compact)
+                canvas.drawArc(RectF(30f, 30f, 226f, 226f), 130f, 280f * portion, false, brush)
+            else canvas.drawLine(60f, 201f, 60f + (w - 120f) * portion, 201f, brush)
+        }
+        meter(1f, 0xff344b43.toInt())
+        if (fraction > 0) meter(fraction, ink)
+    }
+    brush.style = Paint.Style.FILL
+    brush.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    brush.color = ink
+    val value = n.toString()
+    if (compact || limit == 0) {
+        brush.textSize = if (limit > 0) 118f else 152f
+        brush.textAlign = Paint.Align.CENTER
+        val available = if (compact && limit > 0) 148f else w - 70f
+        brush.textSize *= minOf(1f, available / brush.measureText(value))
+        canvas.drawText(value, w / 2, 128f - (brush.ascent() + brush.descent()) / 2, brush)
+    } else {
+        val suffix = " / $limit"
+        brush.textSize = 74f
+        val secondaryWidth = brush.measureText(suffix)
+        brush.textSize = 124f
+        val primaryWidth = brush.measureText(value)
+        val total = primaryWidth + secondaryWidth
+        val scale = minOf(1f, (w - 80) / total)
+        canvas.translate(w / 2, 108f)
+        canvas.scale(scale, scale)
+        val y = -(brush.ascent() + brush.descent()) / 2
+        canvas.drawText(value, -total / 2, y, brush)
+        brush.textSize = 74f
+        brush.color = 0xffbed0c9.toInt()
+        canvas.drawText(suffix, -total / 2 + primaryWidth, y, brush)
+    }
+    return picture
 }

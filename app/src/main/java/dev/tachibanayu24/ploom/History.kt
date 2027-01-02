@@ -29,6 +29,9 @@ data class Event(
 fun count(events: List<Event>, date: LocalDate, zone: ZoneId) =
     events.count { it.state == COUNTED && it.date(zone) == date }
 
+val Event.automatic
+    get() = id.startsWith("live:") || id.startsWith("ble:")
+
 @Entity data class Device(@PrimaryKey val id: String, val name: String)
 
 @Entity
@@ -71,6 +74,19 @@ interface Store {
     @Transaction
     suspend fun add(batch: List<Event>) {
         insert(batch).forEachIndexed { i, k -> if (k != -1L) stage(batch[i]) }
+    }
+
+    @Query("SELECT * FROM Event WHERE time BETWEEN :start AND :end")
+    suspend fun during(start: Long, end: Long): List<Event>
+
+    @Transaction
+    suspend fun recover(record: Recovered) {
+        val event = record.event
+        if (revision(event.id) != null) return
+        val near = during(event.time - 90000, event.time + record.duration + 90000)
+        if (near.none(record::matches)) insert(listOf(event))
+        // 既存の記録との照合結果も残し、再受信時に削除・訂正済みの履歴を復活させません。
+        enqueue(Delivery(event.id, 1, null, false))
     }
 
     @Transaction
@@ -129,4 +145,10 @@ abstract class DatabaseFile : RoomDatabase() {
                     })
                 .store()
     }
+}
+
+fun week(today: LocalDate, selected: LocalDate): List<LocalDate> {
+    val weeks = java.time.temporal.ChronoUnit.WEEKS.between(selected, today)
+    val end = today.minusWeeks(weeks)
+    return List(7) { end.minusDays(6L - it) }
 }

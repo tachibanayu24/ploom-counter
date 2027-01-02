@@ -1,27 +1,27 @@
 package dev.tachibanayu24.ploom
 
-import android.app.TimePickerDialog
+import android.app.DatePickerDialog
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.glance.appwidget.updateAll
 import java.time.*
-import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlinx.coroutines.*
 
@@ -29,49 +29,83 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         enableEdgeToEdge()
-        setContent {
-            val scheme =
-                if (isSystemInDarkTheme()) dynamicDarkColorScheme(this)
-                else dynamicLightColorScheme(this)
-            MaterialTheme(colorScheme = scheme) { Surface(Modifier.fillMaxSize()) { Dashboard() } }
-        }
+        setContent { CounterTheme { Surface(Modifier.fillMaxSize()) { Dashboard() } } }
     }
+}
+
+private enum class Page {
+    SETTINGS,
+    DEVICES,
+    BOOK,
+    LIMIT,
+    ADD,
+    EDIT,
 }
 
 @Composable
 fun Dashboard() {
     val ctx = LocalContext.current
     val db = remember { DatabaseFile.open(ctx) }
-    LaunchedEffect(Unit) { schedule(ctx) }
     val history by remember { db.history() }.collectAsState(emptyList())
     val devices by remember { db.devices() }.collectAsState(emptyList())
+    val pending by remember { db.waiting() }.collectAsState(0)
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     var now by remember { mutableStateOf(ZonedDateTime.now()) }
+    val live by LiveService.status.collectAsState()
     LaunchedEffect(Unit) {
+        schedule(ctx)
+        if (live == null) ctx.resumeRecording()
         while (true) {
             now = ZonedDateTime.now()
             delay(10000)
         }
     }
     val zone = now.zone
-    var offset by remember { mutableIntStateOf(0) }
-    val day = now.toLocalDate().minusDays(offset.toLong())
-    val entries = history.filter { it.date(zone) == day }
-    val num = count(entries, day, zone)
-    var max by remember { mutableIntStateOf(ctx.limit()) }
-    var selected by remember { mutableStateOf(ctx.settings().getString("device", "") ?: "") }
-    var dialog by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf<Event?>(null) }
-    var notice by remember { mutableStateOf("") }
-    val live by LiveService.status.collectAsState()
-    val requestLive =
-        rememberLauncherForActivityResult(RequestPermission()) { granted ->
-            if (granted)
-                ctx.startForegroundService(android.content.Intent(ctx, LiveService::class.java))
-            else notice = "接続には付近のデバイスの権限が必要です"
+    val today = now.toLocalDate()
+    var past by rememberSaveable { mutableStateOf<Long?>(null) }
+    val day = past?.let { LocalDate.ofEpochDay(it) }?.coerceAtMost(today) ?: today
+    val entriesByDay = remember(history, zone) { history.groupBy { it.date(zone) } }
+    val entries = entriesByDay[day].orEmpty()
+    val totals =
+        remember(entriesByDay) {
+            entriesByDay.mapValues { (_, list) -> list.count { it.state == COUNTED } }
         }
-    val colors = MaterialTheme.colorScheme
+    val last =
+        remember(history) {
+            history.firstOrNull { it.state == COUNTED }?.let { Instant.ofEpochMilli(it.time) }
+        }
+    val span = entries.filter { it.state == COUNTED }
+    val subtitle =
+        when {
+            day == today && last != null && last <= now.toInstant() ->
+                "前回から ${elapsed(Duration.between(last,now.toInstant()))}"
+            span.isEmpty() -> ""
+            span.size == 1 ->
+                Instant.ofEpochMilli(span.first().time).atZone(zone).format(clockFormat)
+            else ->
+                listOf(span.last(), span.first()).joinToString(" – ") {
+                    Instant.ofEpochMilli(it.time).atZone(zone).format(clockFormat)
+                }
+        }
+    var limit by remember { mutableIntStateOf(ctx.limit()) }
+    var selected by remember { mutableStateOf(ctx.settings().getString("device", "").orEmpty()) }
+    var page by rememberSaveable { mutableStateOf<Page?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftTime by rememberSaveable { mutableLongStateOf(0L) }
+    val close = { page = null }
+    fun pick(date: LocalDate) {
+        past = date.takeIf { it < today }?.toEpochDay()
+    }
+    fun message(text: String) {
+        scope.launch { snackbar.showSnackbar(text) }
+    }
+    fun select(id: String) {
+        selected = id
+        ctx.settings().edit().putString("device", id).apply()
+    }
     fun update(block: suspend () -> Unit) {
+        page = null
         scope.launch {
             block()
             schedule(ctx)
@@ -79,279 +113,308 @@ fun Dashboard() {
             Square().updateAll(ctx)
         }
     }
-    fun select(id: String) {
-        selected = id
-        ctx.settings().edit().putString("device", id).apply()
-    }
-    fun record(t: ZonedDateTime) {
-        if (t.toInstant() > Instant.now()) {
-            notice = "未来の時刻は記録できません"
-            return
+    val requestLive =
+        rememberLauncherForActivityResult(RequestPermission()) { granted ->
+            if (granted) {
+                ctx.settings()
+                    .edit()
+                    .putBoolean("recording", true)
+                    .putLong("since", System.currentTimeMillis())
+                    .apply()
+                ctx.resumeRecording()
+            } else {
+                page = null
+                message("自動記録には「付近のデバイス」の権限が必要です")
+            }
         }
-        val event = Event(UUID.randomUUID().toString(), selected, t.toInstant().toEpochMilli())
-        update { db.add(listOf(event)) }
-        notice = ""
+    val toggle: () -> Unit = {
+        when {
+            live != null -> {
+                ctx.settings().edit().putBoolean("recording", false).apply()
+                ctx.stopService(Intent(ctx, LiveService::class.java))
+            }
+            devices.none { android.bluetooth.BluetoothAdapter.checkBluetoothAddress(it.id) } ->
+                page = Page.DEVICES
+            else -> requestLive.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
+        }
     }
-    Column(
-        Modifier.safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .widthIn(max = 560.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Ploom Counter",
-                fontWeight = FontWeight.Bold,
-                fontSize = 23.sp,
-                modifier = Modifier.weight(1f),
+    val dark = isSystemInDarkTheme()
+    val calendar = {
+        DatePickerDialog(
+                ctx,
+                if (dark) android.R.style.Theme_Material_Dialog_Alert
+                else android.R.style.Theme_Material_Light_Dialog_Alert,
+                { _, y, m, d -> pick(LocalDate.of(y, m + 1, d)) },
+                day.year,
+                day.monthValue - 1,
+                day.dayOfMonth,
             )
-            TextButton({ dialog = "settings" }) { Text("設定") }
+            .apply { datePicker.maxDate = System.currentTimeMillis() }
+            .show()
+    }
+
+    BoxWithConstraints(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        val split = maxWidth >= 680.dp
+        val gutter = if (maxWidth < 380.dp) 16.dp else 24.dp
+        val summary: @Composable () -> Unit = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    val tone =
+                        when {
+                            live == null -> dim
+                            live.isNullOrEmpty() -> warning
+                            else -> accent
+                        }
+                    Row(
+                        Modifier.clip(CircleShape)
+                            .clickable { page = Page.DEVICES }
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            when {
+                                live == null -> Glyph.Edit
+                                live.isNullOrEmpty() -> Glyph.BluetoothSearching
+                                else -> Glyph.BluetoothConnected
+                            },
+                            null,
+                            Modifier.size(20.dp),
+                            tint = tone,
+                        )
+                        Text(
+                            connectionLabel(live),
+                            fontSize = 14.sp,
+                            color = tone,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Icon(Glyph.ExpandMore, null, Modifier.size(16.dp), tint = tone)
+                    }
+                    if (day != today) TextButton({ pick(today) }) { Text("今日") }
+                    Action(Glyph.Settings, "設定") { page = Page.SETTINGS }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Action(Glyph.ChevronLeft, "前日") { pick(day.minusDays(1)) }
+                    TextButton(
+                        calendar,
+                        colors = ButtonDefaults.textButtonColors(contentColor = palette.onSurface),
+                    ) {
+                        Text(
+                            if (day.year == today.year) day.title()
+                            else "${day.year}年${day.title()}",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 18.sp,
+                        )
+                    }
+                    Action(Glyph.ChevronRight, "翌日", day < today) { pick(day.plusDays(1)) }
+                }
+                Meter(totals[day] ?: 0, limit, subtitle) { page = Page.LIMIT }
+                Spacer(Modifier.height(12.dp))
+                WeekChart(today, day, totals, ::pick)
+            }
         }
-        Column(
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(32.dp))
-                .background(Color(0xff153b35))
-                .padding(22.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ offset++ }) { Text("‹", fontSize = 26.sp, color = Color.White) }
-                Text(
-                    day.format(DateTimeFormatter.ofPattern("M月d日 (E)", java.util.Locale.JAPAN)),
-                    color = Color.White,
-                    modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-                TextButton({ offset-- }, enabled = offset > 0) {
-                    Text(
-                        "›",
-                        fontSize = 26.sp,
-                        color = Color.White.copy(if (offset > 0) 1f else .25f),
-                    )
+        val list: @Composable () -> Unit = {
+            Records(
+                entries,
+                devices,
+                zone,
+                add = {
+                    val t = ZonedDateTime.now()
+                    draftTime = day.atTime(t.toLocalTime()).atZone(zone).toInstant().toEpochMilli()
+                    page = Page.ADD
+                },
+                edit = {
+                    editingId = it.id
+                    page = Page.EDIT
+                },
+            )
+        }
+        if (split) {
+            Row(
+                Modifier.widthIn(max = 1120.dp).fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(gutter)) {
+                    summary()
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(gutter)) {
+                    list()
                 }
             }
-            val accent =
-                if (max > 0 && num >= max) Color(0xffffa393)
-                else if (max > 0 && num >= max * .8) Color(0xffffce91) else Color(0xffbef6cf)
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    if (entries.isEmpty()) "–" else "$num",
-                    fontSize = 76.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = accent,
-                )
-                Text(
-                    if (max > 0) " / $max 本" else " 本",
-                    fontSize = 22.sp,
-                    color = Color.White,
-                    modifier = Modifier.padding(bottom = 14.dp),
-                )
+        } else {
+            Column(
+                Modifier.widthIn(max = 540.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = gutter)
+                    .padding(top = 6.dp, bottom = 24.dp)
+            ) {
+                summary()
+                Rule()
+                list()
             }
-            if (max > 0)
-                LinearProgressIndicator(
-                    progress = { (num.toFloat() / max).coerceAtMost(1f) },
-                    color = accent,
-                    trackColor = Color.White.copy(.17f),
-                    modifier = Modifier.fillMaxWidth().height(7.dp),
-                )
-            Spacer(Modifier.height(18.dp))
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
+    when (page) {
+        Page.SETTINGS ->
+            Panel("設定", close) {
+                RecordingSwitch(live != null, toggle)
+                Option(Glyph.Bluetooth, "デバイス", "${devices.size}台") { page = Page.DEVICES }
+                Option(Glyph.Flag, "1日の上限", if (limit == 0) "未設定" else "$limit 本") {
+                    page = Page.LIMIT
+                }
+                Rule()
+                Option(
+                    Glyph.Sync,
+                    "Logbook",
+                    when {
+                        !ctx.destination().isFile -> "未連携"
+                        pending > 0 -> "未送信 $pending 件"
+                        else -> "同期済み"
+                    },
+                ) {
+                    page = Page.BOOK
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Glyph.FileDownload, null, Modifier.size(22.dp))
+                    Text("書き出し", Modifier.weight(1f).padding(start = 14.dp))
+                    Export(history, devices) {
+                        page = null
+                        message(it)
+                    }
+                }
+            }
+        Page.LIMIT ->
+            LimitPanel(limit, close) { value ->
+                limit = value
+                ctx.settings().edit().putInt("limit", value).apply()
+                update {}
+            }
+        Page.BOOK -> LogbookSettings(db, close)
+        Page.DEVICES ->
+            DeviceDialog(devices, entries, live, toggle, close) { d ->
+                scope.launch {
+                    db.save(d)
+                    select(d.id)
+                }
+            }
+        Page.ADD ->
+            AddPanel(
+                Instant.ofEpochMilli(draftTime).atZone(zone),
+                selected,
+                devices,
+                entriesByDay,
+                close,
+            ) { device, time ->
+                select(device)
+                val event = Event(UUID.randomUUID().toString(), device, time)
+                update { db.add(listOf(event)) }
+            }
+        Page.EDIT ->
+            history
+                .find { it.id == editingId }
+                ?.let { event ->
+                    EditPanel(
+                        event,
+                        devices,
+                        zone,
+                        close,
+                        remove = { update { db.delete(event) } },
+                        change = { value -> update { db.change(value) } },
+                    )
+                }
+        null -> Unit
+    }
+}
+
+@Composable
+private fun Records(
+    entries: List<Event>,
+    devices: List<Device>,
+    zone: ZoneId,
+    add: () -> Unit,
+    edit: (Event) -> Unit,
+) {
+    val review = entries.count { it.state == REVIEW }
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("記録", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        if (review > 0)
             Text(
-                live?.let { "自動記録 β · 接続 $it 台" } ?: "手動記録のみ",
-                color = Color.White.copy(.8f),
+                "要確認 $review 件",
+                Modifier.padding(start = 12.dp),
+                color = warning,
                 fontSize = 13.sp,
             )
+        Spacer(Modifier.weight(1f))
+        FilledIconButton(add, Modifier.size(48.dp), shape = CircleShape) {
+            Icon(Glyph.Add, "記録を追加", Modifier.size(26.dp))
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ dialog = "devices" }, Modifier.weight(1f)) {
-                Text(devices.find { it.id == selected }?.name ?: "デバイス", maxLines = 1)
-            }
-            Button(
-                {
-                    val n = ZonedDateTime.now()
-                    if (offset == 0) record(n)
-                    else
-                        TimePickerDialog(
-                                ctx,
-                                { _, h, m -> record(day.atTime(h, m).atZone(zone)) },
-                                n.hour,
-                                n.minute,
-                                true,
-                            )
-                            .show()
-                },
+    }
+    if (entries.isEmpty()) {
+        Box(
+            Modifier.fillMaxWidth().padding(vertical = 42.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("記録はありません", color = dim, fontSize = 15.sp)
+        }
+    }
+    entries.forEachIndexed { index, e ->
+        val t = Instant.ofEpochMilli(e.time).atZone(zone)
+        val excluded = e.state == EXCLUDED
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { edit(e) }
+                .heightIn(min = 66.dp)
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                t.format(clockFormat),
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (excluded) dim else palette.onSurface,
+            )
+            Text(
+                devices.find { it.id == e.device }?.name ?: "手動",
                 Modifier.weight(1f),
-            ) {
-                Text("＋ 1本")
-            }
-        }
-        if (notice.isNotEmpty()) Text(notice, color = colors.error)
-        Text("7日間", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        val totals = (6 downTo 0).map { count(history, day.minusDays(it.toLong()), zone) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            totals.forEachIndexed { i, total ->
-                val date = day.minusDays(6L - i)
-                Column(
-                    Modifier.weight(1f).clickable { offset += 6 - i },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        if (history.any { it.date(zone) == date }) "$total" else "–",
-                        fontSize = 13.sp,
+                color = dim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = 15.sp,
+            )
+            when (e.state) {
+                REVIEW -> Text("要確認", color = warning, fontSize = 14.sp)
+                EXCLUDED -> Text("除外", color = dim, fontSize = 14.sp)
+                else -> {
+                    val automatic = e.automatic
+                    Icon(
+                        if (automatic) Glyph.Bluetooth else Glyph.Edit,
+                        if (automatic) "自動記録" else "手動記録",
+                        Modifier.size(17.dp),
+                        tint = dim,
                     )
-                    Box(
-                        Modifier.padding(vertical = 6.dp)
-                            .height(56.dp)
-                            .width(18.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceVariant)
-                    ) {
-                        Box(
-                            Modifier.align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .fillMaxHeight(total.toFloat() / maxOf(1, totals.max()))
-                                .background(if (i == 6) colors.primary else colors.secondary)
-                        )
-                    }
-                    Text("${date.dayOfMonth}", fontSize = 12.sp, color = colors.onSurfaceVariant)
                 }
             }
+            Icon(Glyph.ChevronRight, null, Modifier.size(18.dp), tint = dim)
         }
-        HorizontalDivider()
-        Text("記録", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        if (entries.isEmpty()) Text("記録はありません", color = colors.onSurfaceVariant)
-        entries.forEach { e ->
-            Row(
-                Modifier.fillMaxWidth().clickable { editing = e }.padding(vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    Instant.ofEpochMilli(e.time)
-                        .atZone(zone)
-                        .format(DateTimeFormatter.ofPattern("HH:mm")),
-                    fontSize = 18.sp,
-                )
-                Text(
-                    devices.find { it.id == e.device }?.name ?: "手動",
-                    Modifier.weight(1f).padding(start = 20.dp),
-                )
-                Text(
-                    when (e.state) {
-                        COUNTED -> "1 本"
-                        REVIEW -> "要確認"
-                        else -> "除外"
-                    },
-                    color = colors.primary,
-                )
-            }
-        }
-        Spacer(Modifier.height(32.dp))
+        if (index != entries.lastIndex) HorizontalDivider(color = palette.outlineVariant)
     }
-    editing?.let { e ->
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text("記録を編集") },
-            text = {
-                Column {
-                    TextButton({
-                        val t = Instant.ofEpochMilli(e.time).atZone(zone)
-                        TimePickerDialog(
-                                ctx,
-                                { _, h, m ->
-                                    val value =
-                                        t.toLocalDate()
-                                            .atTime(h, m)
-                                            .atZone(zone)
-                                            .toInstant()
-                                            .toEpochMilli()
-                                    if (value <= System.currentTimeMillis())
-                                        update { db.change(e.copy(time = value)) }
-                                    else notice = "未来の時刻は記録できません"
-                                    editing = null
-                                },
-                                t.hour,
-                                t.minute,
-                                true,
-                            )
-                            .show()
-                    }) {
-                        Text("時刻を変更")
-                    }
-                    TextButton({
-                        update {
-                            db.change(e.copy(state = if (e.state == COUNTED) EXCLUDED else COUNTED))
-                        }
-                        editing = null
-                    }) {
-                        Text(if (e.state == COUNTED) "集計から除外" else "集計に含める")
-                    }
-                    TextButton({
-                        update { db.delete(e) }
-                        editing = null
-                    }) {
-                        Text("削除", color = colors.error)
-                    }
-                }
-            },
-            confirmButton = { TextButton({ editing = null }) { Text("閉じる") } },
-        )
-    }
-    if (dialog == "settings") {
-        var limit by remember { mutableStateOf(if (max == 0) "" else "$max") }
-        AlertDialog(
-            onDismissRequest = { dialog = "" },
-            title = { Text("設定") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(
-                        limit,
-                        { if (it.length <= 3 && it.all { c -> c in '0'..'9' }) limit = it },
-                        label = { Text("1日の上限本数") },
-                        placeholder = { Text("未設定") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                    Spacer(Modifier.height(20.dp))
-                    TextButton({
-                        dialog = ""
-                        if (live != null)
-                            ctx.stopService(android.content.Intent(ctx, LiveService::class.java))
-                        else if (
-                            devices.none {
-                                android.bluetooth.BluetoothAdapter.checkBluetoothAddress(it.id)
-                            }
-                        )
-                            dialog = "devices"
-                        else requestLive.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
-                    }) {
-                        Text(if (live == null) "自動記録を開始（β）" else "自動記録を停止")
-                    }
-                    Text("My Ploom接続中のみ。途中終了や重複の疑いがある記録は要確認になります。", fontSize = 12.sp)
-                    TextButton({ dialog = "logbook" }) { Text("Logbook連携") }
-                    Export(history, devices) {
-                        notice = it
-                        dialog = ""
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton({
-                    max = limit.toIntOrNull() ?: 0
-                    ctx.settings().edit().putInt("limit", max).apply()
-                    update {}
-                    dialog = ""
-                }) {
-                    Text("保存")
-                }
-            },
-            dismissButton = { TextButton({ dialog = "" }) { Text("キャンセル") } },
-        )
-    }
-    if (dialog == "logbook") LogbookSettings(db) { dialog = "" }
-    if (dialog == "devices")
-        DeviceDialog(devices, entries, { dialog = "" }) { d ->
-            scope.launch {
-                db.save(d)
-                select(d.id)
-                dialog = ""
-            }
-        }
 }
