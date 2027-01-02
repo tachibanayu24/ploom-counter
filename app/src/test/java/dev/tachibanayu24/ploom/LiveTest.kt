@@ -20,7 +20,7 @@ class LiveTest {
         state(b, 4, 48000)
         assertEquals(REVIEW, state(b, 0, 54000)?.state)
         for (i in 3..8) a.accept(byteArrayOf(2, -16, i.toByte()), 30000L * i)
-        assertEquals(Event("live:a:24500", "a", 24500L), state(a, 0, 324570))
+        assertEquals(Event("live:a:24500", "a", 24500L, seconds = 300), state(a, 0, 324570))
         assertNull(state(a, 0, 324600))
         state(a, 4, 500000)
         assertEquals(REVIEW, state(a, 0, 800000)?.state)

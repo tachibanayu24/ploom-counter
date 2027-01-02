@@ -43,4 +43,16 @@ class HistoryTest {
         assertEquals(REVIEW, classify(true, null))
         assertEquals(COUNTED, classify(true, true))
     }
+
+    @Test
+    fun warningIncludesBothSidesOfMidnight() {
+        val past = Event("a", "A", midnight - 20000)
+        val future = Event("b", "B", midnight + 10000, REVIEW)
+        val entries = listOf(past, future).groupBy { it.date(zone) }
+        val t = day.atStartOfDay(zone)
+        assertTrue(hasNearbyEntry(entries - day, t.plusSeconds(10)))
+        assertTrue(hasNearbyEntry(entries - day.minusDays(1), t.minusSeconds(20)))
+        assertFalse(hasNearbyEntry(entries, t.plusSeconds(70)))
+        assertFalse(hasNearbyEntry(mapOf(day to listOf(future.copy(state = EXCLUDED))), t))
+    }
 }

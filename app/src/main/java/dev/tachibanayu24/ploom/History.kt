@@ -22,12 +22,20 @@ data class Event(
     val device: String,
     val time: Long,
     val state: Int = COUNTED,
+    val seconds: Int? = null,
+    val puffTimes: String? = null,
 ) {
     fun date(zone: ZoneId): LocalDate = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
 }
 
+val Event.draws: List<Int>?
+    get() = puffTimes?.split(',')?.mapNotNull { it.toIntOrNull() }
+
 fun count(events: List<Event>, date: LocalDate, zone: ZoneId) =
     events.count { it.state == COUNTED && it.date(zone) == date }
+
+val Event.automatic
+    get() = id.startsWith("live:") || id.startsWith("ble:")
 
 @Entity data class Device(@PrimaryKey val id: String, val name: String)
 
@@ -37,6 +45,20 @@ data class Delivery(
     val revision: Long,
     val at: Long?,
     val pending: Boolean,
+)
+
+// 元のライブIDは開始時刻を含みます。訂正・削除後も履歴との対応は残します。
+@Entity(indices = [Index(value = ["archive"], unique = true)])
+data class SessionLink(@PrimaryKey val live: String, val archive: String)
+
+// 本体履歴が先に届いたときは、訂正・削除しても元の開始時刻で終了通知を照合します。
+// liveState が null の行は本体履歴です。候補が複数あるときは終了時の判定も保留します。
+@Entity(indices = [Index(value = ["device", "time"])])
+data class PendingSession(
+    @PrimaryKey val id: String,
+    val device: String,
+    val time: Long,
+    val liveState: Int? = null,
 )
 
 @Dao
@@ -73,9 +95,101 @@ interface Store {
         insert(batch).forEachIndexed { i, k -> if (k != -1L) stage(batch[i]) }
     }
 
+    @Query("SELECT * FROM Event WHERE time BETWEEN :start AND :end")
+    suspend fun during(start: Long, end: Long): List<Event>
+
+    @Query(
+        "UPDATE Event SET seconds=:seconds, puffTimes=:times WHERE id=:key AND puffTimes IS NULL"
+    )
+    suspend fun attach(key: String, seconds: Int, times: String)
+
+    @Insert suspend fun link(pair: SessionLink)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM SessionLink WHERE live=:id OR archive=:id)")
+    suspend fun linked(id: String): Boolean
+
+    // Deliveryには削除済みのライブIDも残ります。表示用に訂正された時刻では照合しません。
+    @Query(
+        """SELECT id FROM Delivery
+        WHERE substr(id,1,length(:prefix))=:prefix
+        AND CAST(substr(id,length(:prefix)+1) AS INTEGER) BETWEEN :start AND :end
+        AND id NOT IN (SELECT live FROM SessionLink)"""
+    )
+    suspend fun originalIds(prefix: String, start: Long, end: Long): List<String>
+
+    @Upsert suspend fun defer(session: PendingSession)
+
+    @Query(
+        "SELECT * FROM PendingSession WHERE device=:device AND liveState IS NOT NULL ORDER BY time"
+    )
+    suspend fun waitingForArchive(device: String): List<PendingSession>
+
+    @Query(
+        "SELECT id FROM PendingSession WHERE liveState IS NULL AND device=:device AND time BETWEEN :start AND :end"
+    )
+    suspend fun archives(device: String, start: Long, end: Long): List<String>
+
+    @Query("DELETE FROM PendingSession WHERE id=:live OR id=:archive")
+    suspend fun resolved(live: String, archive: String)
+
+    @Query("DELETE FROM PendingSession WHERE time<:before") suspend fun expire(before: Long)
+
+    @Query("SELECT * FROM Event WHERE id=:id") suspend fun saved(id: String): Event?
+
+    @Transaction
+    suspend fun recover(record: Recovered, since: Long) {
+        val event = record.event
+        expire(event.time - 86400000L)
+        if (event.time < since || revision(event.id) != null) return
+        val near = during(event.time - 30000, event.time + record.duration + 30000)
+        val originals = originalIds("live:${event.device}:", event.time - 30000, event.time + 30000)
+        // 候補が複数なら未処理にし、他の履歴との照合後に再受信したときだけ再判定します。
+        if (originals.size > 1) return
+        val manual = near.filter { !it.automatic && it.puffTimes == null }
+        val candidate = originals.singleOrNull() ?: record.target(manual)?.id
+        if (candidate != null) {
+            link(SessionLink(candidate, event.id))
+            attach(candidate, requireNotNull(event.seconds), requireNotNull(event.puffTimes))
+        } else if (manual.none(record::matches)) {
+            insert(listOf(event))
+            defer(PendingSession(event.id, event.device, event.time))
+        }
+        // 既存の記録との照合結果も残し、再受信時に削除・訂正済みの履歴を復活させません。
+        enqueue(Delivery(event.id, 1, null, false))
+    }
+
+    // ライブ通知と本体履歴は別々に届きます。先に届いた履歴が未確認なら同じ行を確定します。
+    @Transaction
+    suspend fun finishLive(event: Event, end: Long) {
+        expire(end - 86400000L)
+        if (revision(event.id) != null || linked(event.id)) return
+        val near = during(event.time - 30000, maxOf(end, event.time + 30000))
+        val state = if (overlaps(event, end, near)) REVIEW else event.state
+        val candidates = archives(event.device, event.time - 30000, event.time + 30000)
+        if (candidates.isEmpty()) {
+            add(listOf(event.copy(state = state)))
+            return
+        }
+        defer(PendingSession(event.id, event.device, event.time, state))
+        // 1組確定するたび、ほかの終了通知も候補が1件に絞れたか再判定します。
+        while (true) {
+            val (live, id) =
+                waitingForArchive(event.device).firstNotNullOfOrNull { pending ->
+                    archives(pending.device, pending.time - 30000, pending.time + 30000)
+                        .singleOrNull()
+                        ?.let { pending to it }
+                } ?: break
+            link(SessionLink(live.id, id))
+            resolved(live.id, id)
+            val archived = saved(id) ?: continue
+            if (archived.state == REVIEW && revision(id) == 1L && live.liveState == COUNTED)
+                change(archived.copy(time = live.time, state = COUNTED))
+        }
+    }
+
     @Transaction
     suspend fun change(event: Event) {
-        if (edit(event) > 0) stage(event)
+        if (edit(event.id, event.time, event.state) > 0) stage(event)
     }
 
     @Transaction
@@ -87,12 +201,14 @@ interface Store {
 
     @Delete suspend fun remove(event: Event): Int
 
-    @Update suspend fun edit(event: Event): Int
+    @Query("UPDATE Event SET time=:time, state=:state WHERE id=:key")
+    suspend fun edit(key: String, time: Long, state: Int): Int
 }
 
 @Database(
-    entities = [Event::class, Device::class, Delivery::class],
-    version = 2,
+    entities =
+        [Event::class, Device::class, Delivery::class, SessionLink::class, PendingSession::class],
+    version = 5,
     exportSchema = false,
 )
 abstract class DatabaseFile : RoomDatabase() {
@@ -122,11 +238,68 @@ abstract class DatabaseFile : RoomDatabase() {
                                                 "INSERT INTO Delivery SELECT id,1,time/1000,1 FROM Event WHERE state=1"
                                             )
                                         }
-                                    }
+                                    },
+                                    object : androidx.room.migration.Migration(2, 3) {
+                                        override fun migrate(
+                                            db: androidx.sqlite.db.SupportSQLiteDatabase
+                                        ) {
+                                            db.execSQL(
+                                                "ALTER TABLE Event ADD COLUMN seconds INTEGER"
+                                            )
+                                            db.execSQL(
+                                                "ALTER TABLE Event ADD COLUMN puffTimes TEXT"
+                                            )
+                                        }
+                                    },
+                                    object : androidx.room.migration.Migration(3, 4) {
+                                        override fun migrate(
+                                            db: androidx.sqlite.db.SupportSQLiteDatabase
+                                        ) {
+                                            db.execSQL(
+                                                "CREATE TABLE SessionLink (live TEXT NOT NULL PRIMARY KEY, archive TEXT NOT NULL)"
+                                            )
+                                            db.execSQL(
+                                                "CREATE UNIQUE INDEX index_SessionLink_archive ON SessionLink (archive)"
+                                            )
+                                        }
+                                    },
+                                    object : androidx.room.migration.Migration(4, 5) {
+                                        override fun migrate(
+                                            db: androidx.sqlite.db.SupportSQLiteDatabase
+                                        ) {
+                                            db.execSQL(
+                                                "CREATE TABLE PendingSession (id TEXT NOT NULL PRIMARY KEY, device TEXT NOT NULL, time INTEGER NOT NULL, liveState INTEGER)"
+                                            )
+                                            db.execSQL(
+                                                "CREATE INDEX index_PendingSession_device_time ON PendingSession (device, time)"
+                                            )
+                                            db.execSQL(
+                                                """INSERT INTO PendingSession (id,device,time)
+                                                   SELECT id,device,time FROM Event
+                                                   WHERE id LIKE 'ble:aura:%'
+                                                   AND id NOT IN (SELECT archive FROM SessionLink)"""
+                                            )
+                                        }
+                                    },
                                 )
                                 .build()
                                 .also { db = it }
                     })
                 .store()
     }
+}
+
+fun week(today: LocalDate, selected: LocalDate): List<LocalDate> {
+    val weeks = java.time.temporal.ChronoUnit.WEEKS.between(selected, today)
+    val end = today.minusWeeks(weeks)
+    return List(7) { end.minusDays(6L - it) }
+}
+
+internal fun hasNearbyEntry(entries: Map<LocalDate, List<Event>>, time: ZonedDateTime): Boolean {
+    val at = time.toInstant().toEpochMilli()
+    val first = time.minusMinutes(1).toLocalDate()
+    val last = time.plusMinutes(1).toLocalDate()
+    fun nearby(day: LocalDate) =
+        entries[day].orEmpty().any { it.state != EXCLUDED && kotlin.math.abs(it.time - at) < 60000 }
+    return nearby(first) || (last != first && nearby(last))
 }

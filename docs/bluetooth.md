@@ -21,26 +21,42 @@ Add `-e listen true` before the instrumentation component to listen for up to 10
 
 ## Live indications
 
-A local listener on the characteristic starting with 53654012 received five-byte notifications. In one observed cycle the third byte of type 0x31 progressed through 1, 2, 4 and 0. The last interval lasted about 300 seconds. A separate 0xF0 value incremented during the session. Its meaning is unconfirmed. The detector uses increments as supporting evidence and never treats each increment as a stick.
+The state report `31` is contextual. In the first observed session it progressed through 1, 2, 4 and 0. Ready to standby lasted approximately 300 seconds. Opening the slide without heating produced 1, then 0 about ten seconds later while the slide was still open. A charger produced 8, then 0 when disconnected. Neither a single state nor a battery report is enough to establish a session.
 
-When My Ploom resumed in the foreground, a series of historical records arrived. The sequence-like field and time offsets have no verified UTC conversion. The app ignores historical frames rather than assigning them to the day of receipt.
+In two observed cycles the eight `F0` steps occurred about −18, 0, 20, 34, 41, 45, 155 and 285 seconds relative to ready. The largest difference between corresponding offsets was 28 ms. They appear to track heating stages. We do not interpret those values as individual draws or use them to prove correct insertion.
+
+The foreground service subscribes to indications on bonded, registered devices and requests a status refresh. It waits for an idle device before requesting the oldest unacknowledged session when the official client has not started a transfer. It never sends an erase or acknowledgement command to advance the queue. My Ploom can transfer additional records when active. The debug probe above and the foreground service are separate clients.
+
+### Device information
+
+After subscribing and requesting status, the service reads hardware revision (`2A27`) and software revision (`2A28`) one at a time. The hardware string contains an identifier. Only the recognized finish is retained. The local device cache stores that finish, the software version, the last charge reading and time, and the battery health reported in `33`. A disconnected device cannot provide a current level.
+
+The three-character finish starts at offset 8 in the observed Japanese hardware strings. The [CLUB JT product catalog](https://shop.clubjt.jp/online/ProductDetail.aspx?pcd=P651L12) associates L12, L13, L14, L15 and L46 with Jet Black, Rose Gold, Navy Blue, Lunar Silver and Glacier White. L12 and L14 were checked on physical devices. Other regional codes follow the [ploom-rs mapping](https://github.com/buttovvskiii/ploom-rs/blob/main/crates/ploom-protocol/src/color.rs). Unknown codes use a neutral illustration.
+
+### Time and duplicates
+
+For each connection the app pairs a received `30` clock value with the phone timestamp. It estimates a session time by subtracting the difference between the device counters. This assumes both counters use the same seconds and can drift. A zero clock, incomplete group, impossible duration, future start or record older than 24 hours is ignored. Candidates pre-dating the current opt-in are also ignored. The stored timestamp is an estimate. Reading the first four payload bytes of `30` as an unsigned little-endian seconds counter put the two known ready events within 16 seconds of their stored starts. The value is relative to each device.
+
+An independent check used charge intervals. Three stored intervals lasted 27, 13 and 15 seconds. The matching live charger events were about 28, 13 and 14 seconds apart. Using the first interval as a clock reference placed the two known ready events within 16 seconds of the corresponding session timestamps. Across a longer time span that tolerance is unverified.
+
+Live records match by device and start time. A manual timestamp can fall anywhere during a session, and its chosen device may be wrong. Duplicate suppression allows a 30-second margin around a manual session. Attaching puff times is stricter. The app requires a single match on the same device within 30 seconds of the start. It keeps the existing timestamp, state and sync revision when it adds measurements. If the device record arrives first, the live result can confirm that same row without creating another entry. These operations use Room transactions. Repeated history is keyed by device, start counter and sequence candidate. No unmatched record increases the total automatically. A single read can expose only an old entry, so this cannot guarantee recovery after time away from the phone.
 
 ## Open questions
 
-- Test a bonded reconnect after closing the official client and compare across devices.
-- Check whether documented usage exports include per-device timestamps and persistent event IDs. Never attribute a multi-day cumulative delta to the day of reconnect.
-- Compare normal use, cap movements and interrupted sessions. A completed heating cycle alone cannot prove that the stick was inserted correctly. Keep human corrections when importing overlapping batches.
+- Check independent recovery from a long loss of range with My Ploom inactive.
+- Verify device clock drift, resets and sequence reuse across firmware changes.
+- Compare interrupted and empty heating cycles with normal ones. Short or uncertain sessions require human confirmation.
 
 ## Record layout
 
-See the [firmware and frame inventory](../README.md#aura-bluetooth-observations) for scope. Offsets start at zero and include length and type. Read candidate integers as unsigned little-endian. The following describes one capture and is not a stable import contract.
+See the [firmware and frame inventory](../README.md#aura-bluetooth-observations) for scope. Offsets start at zero and include length and type. Read candidate integers as unsigned little-endian. The numerical ranges below refer to the initial capture. The field boundaries incorporate the community sources below.
 
 | Frame | Bytes (inclusive) | Evidence |
 |---|---|---|
 | `36` | 2–5 | Possible start time in seconds. Of 762 values, two were zero. For all 759 adjacent pairs after omitting those two, start + duration did not exceed the next start. The epoch is unknown. |
-| | 6–9 | Likely duration in seconds, range 6–301. Exactly 300 in 596 records. |
-| | 10–13 | Only `00 01 00 00` and `00 01 01 00` occurred. The varying flag has no known meaning. |
-| | 14–17 | 762 distinct sequence candidates spanning 764 values. Two missing values do not prove two missed sessions. |
+| | 6–7 | Duration in seconds, range 6–301. Exactly 300 in 596 records. Bytes 8 and 9 were both zero, but ploom-rs describes them as separate fields. |
+| | 10–13 | Only `00 01 00 00` and `00 01 01 00` occurred. The varying flag may indicate the lock setting. |
+| | 14–17 | 762 distinct sequence candidates spanning 764 values. Although ploom-rs labels this as a profile field, a later sequence of 524 consecutive values supports a record number on the tested units. |
 | | 18–19 | Unknown. All values were multiples of five. |
 | `37–39` | 2 onward | Concatenate 9 + 9 + 7 unsigned 16-bit values. In every group, nonzero values increased strictly and never exceeded the candidate duration. Two groups were all zero. Two others began with zero followed by positive offsets. Do not stop at the first zero or assume zero always means padding. |
 | `3A` | 2–11 | Five candidate 16-bit fields ranged over 250–383, 0–829, 200–620, 3394–4120 and 2909–3731 respectively. No units established. |
@@ -48,4 +64,14 @@ See the [firmware and frame inventory](../README.md#aura-bluetooth-observations)
 
 For `F2`, bytes 2 and 3 look like a group and a one-based part number. Observed pairs were `06/01–04`, `0B/01–03`, `0C/01`, `0D/01–03` and `0E/01`. Only `06/01`, `06/02`, `0B/01` and `0C/01` changed payload in this capture. Do not treat each repetition as a new record.
 
-To validate the puff hypothesis, compare independently noted times with live `F0` increments and with the corresponding history group. Match the session first. The last group received need not be the latest session. Keep unmatched groups out of daily totals and do not publish raw captures, registration codes or device addresses.
+In a second capture, 14 consecutive nonzero offsets were within two seconds of independently noted draws 3 through 16. The full group had 15 nonzero slots for 17 reported draws. Detection and hand timing can both be imperfect. The app does not multiply sticks by detected draws.
+
+For `35`, read bytes 2–3 and 4–5 separately as session and charge counts. For `3B`, bytes 2–5 and 6–9 held the start and end counters. Bytes 18 and 19 on this firmware matched the charge levels at both endpoints. In `40`, bytes 2–3 increased by one for each charge record.
+
+## Community references
+
+- [ploom-rs protocol, sections 5 and 8](https://github.com/buttovvskiii/ploom-rs/blob/main/docs/PROTOCOL.md#8-logs) documents status, queue semantics, puff offsets and charging. The proposed 16-bit status clock does not explain the observed high bytes on our devices.
+- [My Ploom Lite transport](https://github.com/Va1kyrie666/myploom-lite/blob/main/h5/aura.mjs) treats `F0` as a heating indicator and parses two pending counts in `35`.
+- [Ploom BLE protocol notes in Japanese](https://github.com/dora-ryukyu/ploom_mod/blob/main/docs/Ploom_BLE_Protocol.md) also identify the log and battery report families.
+
+These are independent projects. Keep personal captures, identifiers, and records private.
