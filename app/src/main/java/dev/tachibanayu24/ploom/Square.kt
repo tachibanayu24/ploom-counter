@@ -26,8 +26,12 @@ internal fun Tile(summary: WidgetDay, limit: Int, square: Boolean) {
     val side = minOf(w, h)
     val modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>())
     if (!square) {
+        val context = LocalContext.current
         val heatmap =
-            remember(summary, limit, w, h) { drawHeatmap(summary, limit, w.value, h.value) }
+            remember(summary, limit, w, h, context) {
+                val mark = requireNotNull(context.getDrawable(R.drawable.notification)).mutate()
+                drawHeatmap(summary, limit, w.value, h.value, mark)
+            }
         Box(modifier.background(ImageProvider(R.drawable.widget_frame))) {
             Image(
                 ImageProvider(heatmap),

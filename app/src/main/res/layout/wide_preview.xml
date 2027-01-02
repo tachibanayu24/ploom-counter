@@ -1,27 +1,26 @@
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent">
-    <LinearLayout android:layout_width="148dp" android:layout_height="64dp"
-        android:layout_gravity="center" android:orientation="vertical"
-        android:background="@drawable/widget_frame" android:paddingHorizontal="9dp">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="28dp"
-            android:baselineAligned="false" android:gravity="center_vertical"
-            android:orientation="horizontal">
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="@string/preview_count" android:fontFamily="monospace"
-                android:textStyle="bold" android:textColor="#7AA2F7" android:textSize="16sp"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginStart="5dp" android:text="@string/preview_limit"
-                android:fontFamily="monospace" android:textColor="#C0CAF5" android:textSize="11sp"/>
-            <FrameLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="1dp"
-                android:layout_marginHorizontal="6dp" android:background="#3B4261"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="@string/preview_last" android:maxLines="1"
-                android:fontFamily="monospace" android:textColor="#737AA2" android:textSize="10sp"/>
-        </LinearLayout>
-        <ImageView android:layout_width="match_parent" android:layout_height="16dp"
-            android:src="@drawable/preview_hours" android:contentDescription="@null"/>
-        <TextView android:layout_width="match_parent" android:layout_height="20dp"
-            android:gravity="center" android:fontFamily="monospace" android:maxLines="1"
-            android:textColor="#737AA2" android:textSize="9sp" android:text="@string/preview_axis"/>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="148dp" android:layout_height="64dp"
+    android:orientation="vertical" android:layout_gravity="center"
+    android:background="@drawable/widget_frame" android:paddingHorizontal="9dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="28dp"
+        android:baselineAligned="false" android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <ImageView android:layout_width="20dp" android:layout_height="20dp"
+            android:src="@drawable/notification" android:tint="@color/mint"
+            android:contentDescription="@null"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:paddingHorizontal="3dp" android:text="@string/preview_count"
+            android:fontFamily="sans-serif-medium" android:textColor="#F0F2F6" android:textSize="16sp"/>
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:maxLines="1" android:text="@string/preview_limit"
+            android:textColor="#C5C9D3" android:textSize="12sp"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/preview_last" android:maxLines="1"
+            android:textColor="#A7ACBE" android:textSize="12sp"/>
     </LinearLayout>
-</FrameLayout>
+    <ImageView android:layout_width="match_parent" android:layout_height="16dp"
+        android:scaleType="fitXY" android:src="@drawable/preview_hours" android:contentDescription="@null"/>
+    <TextView android:layout_width="match_parent" android:layout_height="20dp"
+        android:gravity="center" android:maxLines="1" android:textColor="#A7ACBE"
+        android:textSize="11sp" android:text="@string/preview_axis"/>
+</LinearLayout>

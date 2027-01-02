@@ -1,6 +1,6 @@
 <resources>
     <string name="preview_count" translatable="false">6</string>
-    <string name="preview_limit" translatable="false">/ 15</string>
-    <string name="preview_last" translatable="false">LAST 11:05</string>
-    <string name="preview_axis" translatable="false">"00   06    12    18   24"</string>
+    <string name="preview_limit" translatable="false">/ 15 本</string>
+    <string name="preview_last" translatable="false">11:05</string>
+    <string name="preview_axis" translatable="false">"0        6       12       18      24"</string>
 </resources>
