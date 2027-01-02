@@ -16,6 +16,7 @@ internal class HistorySync(
     private val send: suspend (Int) -> Boolean,
     private val idle: () -> Boolean,
     private val timed: () -> Boolean,
+    private val settled: () -> Boolean,
     private val log: (String) -> Unit = {},
 ) {
     private val group = listOf(0x36, 0x37, 0x38, 0x39, 0x3a)
@@ -66,8 +67,9 @@ internal class HistorySync(
         val complete =
             received.map(::type) == group &&
                 received.all { it.size == if (type(it) == 0x39) 16 else 20 }
-        if (!complete) {
-            log("incomplete record")
+        // 保存したか、理由を付けて不採用にした記録だけを消去します。
+        if (!complete || !settled()) {
+            log(if (complete) "unsettled record" else "incomplete record")
             return false
         }
         if (count > 1) log("${count - 1} unread records are lost")

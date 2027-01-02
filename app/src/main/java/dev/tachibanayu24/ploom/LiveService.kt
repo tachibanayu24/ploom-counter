@@ -106,6 +106,7 @@ class LiveService : Service() {
         private val frames = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
         private val syncing = Mutex()
         private var queued = false
+        private var settled = false
         private var finish: Finish? = null
         private var firmware: String? = null
         private val operations = Mutex()
@@ -176,6 +177,7 @@ class LiveService : Service() {
                         { write(g, it) },
                         { links[id] === g && resting() },
                         { history.timed },
+                        { settled },
                         ::log,
                     )
                     .run()
@@ -332,12 +334,18 @@ class LiveService : Service() {
                 val previous = session.measuredAt
                 val event = session.accept(data, time)
                 show(g, session.measuredAt?.takeIf { it != previous })
-                // 回数の欄の有無を実機で確かめられるよう、時刻以外のヘッダーと吸引時刻を残します。
-                if (type == 0x36 && data.size == 20)
-                    log("header " + data.slice(6..13).joinToString(" ") { "%02x".format(it) })
-                if (recovered != null) log("draws ${recovered.event.puffTimes}")
-                if (recovered != null)
+                // 消去した記録は読み直せないため、時計と履歴は内容もログに残します。
+                if (type == 0x30 || type in 0x36..0x3a)
+                    log("raw " + data.joinToString("") { "%02x".format(it) })
+                if (type == 0x36) settled = false
+                if (recovered != null) {
+                    log("draws ${recovered.event.puffTimes}")
                     store.recover(recovered, settings().getLong("since", Long.MAX_VALUE))
+                }
+                if (type == 0x3a) {
+                    history.discarded?.let { log("discarded: $it") }
+                    settled = recovered != null || history.discarded != null
+                }
                 if (event != null) store.finishLive(event, time)
                 // 保存を終えてから渡し、消去が保存より先に進まないようにします。
                 frames.emit(data)

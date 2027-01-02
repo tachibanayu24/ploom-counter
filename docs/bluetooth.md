@@ -25,7 +25,7 @@ The state report `31` is contextual. In the first observed session it progressed
 
 In two observed cycles the eight `F0` steps occurred about −18, 0, 20, 34, 41, 45, 155 and 285 seconds relative to ready. The largest difference between corresponding offsets was 28 ms. They appear to track heating stages. We do not interpret those values as individual draws or use them to prove correct insertion.
 
-The foreground service subscribes to indications on bonded, registered devices. After subscribing, after each session and every ten minutes it sends `02 e3 00` to an idle device and resends it until the count report `35` arrives. When the session count is nonzero it sends `02 c1 00`, waits for the complete `36`–`3A` group, saves it and then sends `02 c4 00`. The debug probe above and the foreground service are separate clients.
+The foreground service subscribes to indications on bonded, registered devices. After subscribing, after each session and every ten minutes it sends `02 e3 00` to an idle device and resends it until the count report `35` arrives. When the session count is nonzero it sends `02 c1 00`, waits for the complete `36`–`3A` group and sends `02 c4 00` only after the record was saved or rejected for a stated reason. The debug probe above and the foreground service are separate clients.
 
 ### Queue behaviour
 
@@ -33,7 +33,7 @@ These points were observed on three units with firmware `M1.0014_G4` and differ 
 
 - `02 e3 00` answers with `30`, `33`, `9F`, `3C` and `35`, and the whole burst arrives twice. `02 c1 00` answers with `36`–`3A` only.
 - `35` also arrives on its own right after a session ends.
-- `02 c1 00` always returns the oldest outstanding record. With a count of zero it still returns an old record, so the app does not send it then.
+- `02 c1 00` always returns the oldest outstanding record. With a count of zero it still returns a record, in one case the one erased a minute earlier, so the app does not send it then.
 - `02 c4 00` erases every outstanding session record, not only the one that was read. One unit went from 1875 to 0 and another from 2 to 0 after a single command. The charge count stayed at 100. Records beyond the oldest are therefore unreadable, and the app erases after every session to keep the queue at one. Earlier versions never erased, so a unit whose queue My Ploom had not cleared kept returning the same old record and new sessions showed no puff data.
 
 ### Device information
@@ -44,7 +44,7 @@ The three-character finish starts at offset 8 in the observed Japanese hardware 
 
 ### Time and duplicates
 
-For each connection the app pairs a received `30` clock value with the phone timestamp. It estimates a session time by subtracting the difference between the device counters. This assumes both counters use the same seconds and can drift. A zero clock, incomplete group, impossible duration, future start or record older than 24 hours is ignored. Candidates pre-dating the current opt-in are also ignored. The stored timestamp is an estimate. Reading the first four payload bytes of `30` as an unsigned little-endian seconds counter put the two known ready events within 16 seconds of their stored starts. The value is relative to each device.
+For each connection the app pairs a received `30` clock value with the phone timestamp. It estimates a session time by subtracting the difference between the device counters. This assumes both counters use the same seconds and can drift. A zero clock, incomplete group, impossible duration or record older than 24 hours is ignored. The device counter falls behind while the device is not connected: a session used away from the phone was stamped more than two minutes late after reconnecting. An estimate that ends in the future is therefore moved back so that it ends at the time it was read, and the start of such a session can still be later than the real one. Candidates pre-dating the current opt-in are also ignored. The stored timestamp is an estimate. Reading the first four payload bytes of `30` as an unsigned little-endian seconds counter put the two known ready events within 16 seconds of their stored starts. The value is relative to each device.
 
 An independent check used charge intervals. Three stored intervals lasted 27, 13 and 15 seconds. The matching live charger events were about 28, 13 and 14 seconds apart. Using the first interval as a clock reference placed the two known ready events within 16 seconds of the corresponding session timestamps. Across a longer time span that tolerance is unverified.
 

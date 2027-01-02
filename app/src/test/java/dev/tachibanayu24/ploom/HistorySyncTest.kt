@@ -14,6 +14,7 @@ class HistorySyncTest {
         var answers = true
         var drop = 0
         var timed = true
+        var settled = true
         var idle = true
 
         fun packet(type: Int, size: Int = 20) =
@@ -45,7 +46,7 @@ class HistorySyncTest {
             return true
         }
 
-        fun sync() = HistorySync(frames, ::send, { idle }, { timed })
+        fun sync() = HistorySync(frames, ::send, { idle }, { timed }, { settled })
     }
 
     @Test
@@ -68,6 +69,14 @@ class HistorySyncTest {
         val device = Device(mutableListOf(1, 2)).apply { drop = 0x38 }
         assertFalse(device.sync().run())
         assertEquals(listOf(1, 2), device.queue)
+        assertFalse(0xc4 in device.sent)
+    }
+
+    @Test
+    fun recordWithoutAVerdictIsNeverErased() = runTest {
+        val device = Device(mutableListOf(1)).apply { settled = false }
+        assertFalse(device.sync().run())
+        assertEquals(listOf(1), device.queue)
         assertFalse(0xc4 in device.sent)
     }
 

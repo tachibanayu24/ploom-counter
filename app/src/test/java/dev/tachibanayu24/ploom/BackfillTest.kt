@@ -43,6 +43,35 @@ class BackfillTest {
         assertEquals(1, frames.mapNotNull { decoder.accept(it, now) }.single().puffs)
     }
 
+    // 離れて使うと本体の時計が遅れ、終了が現在より後に見えます。実機で起きた記録です。
+    @Test
+    fun lateClockIsPulledBackToEndNow() {
+        val decoder = SessionHistory("A")
+        val frames = listOf(clock, header.copyOf().word(2, stamp - 200)) + body
+        val record = frames.mapNotNull { decoder.accept(it, now) }.single()
+        assertEquals(now - 300000, record.event.time)
+        assertNull(decoder.discarded)
+    }
+
+    @Test
+    fun impossibleOffsetIsDroppedWithoutLosingTheRecord() {
+        val decoder = SessionHistory("A")
+        val frames = listOf(clock, header, packet(55).word(2, 401 or (9 shl 16))) + body.drop(1)
+        assertEquals(1, frames.mapNotNull { decoder.accept(it, now) }.single().puffs)
+    }
+
+    @Test
+    fun discardedRecordsSayWhy() {
+        for ((start, reason) in listOf(0 to "no start or duration", stamp - 95000 to "older than a day")) {
+            val decoder = SessionHistory("A")
+            (listOf(clock, header.copyOf().word(2, start)) + body).forEach { decoder.accept(it, now) }
+            assertEquals(reason, decoder.discarded)
+        }
+        val decoder = SessionHistory("A")
+        (listOf(header) + body).forEach { decoder.accept(it, now) }
+        assertNull(decoder.discarded)
+    }
+
     @Test
     fun rejectIncomplete() {
         for (frames in
@@ -50,9 +79,7 @@ class BackfillTest {
                 listOf(header) + body,
                 listOf(clock, header) + body.drop(1),
                 listOf(clock, header.copyOf().word(2, 0)) + body,
-                listOf(clock, header.copyOf().word(2, stamp + 1)) + body,
                 listOf(clock, header.copyOf().word(2, stamp - 95000)) + body,
-                listOf(clock, header, packet(55).word(2, 401)) + body.drop(1),
             )) {
             val decoder = SessionHistory("A")
             assertTrue(frames.mapNotNull { decoder.accept(it, now) }.isEmpty())
