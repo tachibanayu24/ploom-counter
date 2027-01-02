@@ -94,7 +94,7 @@ interface Store {
     @Query(
         "UPDATE Event SET seconds=:seconds, puffTimes=:times WHERE id=:key AND puffTimes IS NULL"
     )
-    suspend fun attach(key: String, seconds: Int, times: String)
+    suspend fun attach(key: String, seconds: Int, times: String): Int
 
     @Insert suspend fun link(pair: SessionLink)
 
@@ -147,8 +147,12 @@ interface Store {
         var outcome = "same session as a manual entry"
         if (candidate != null) {
             link(SessionLink(candidate, event.id))
-            attach(candidate, requireNotNull(event.seconds), requireNotNull(event.puffTimes))
-            outcome = "attached to ${candidate.substringAfterLast(':')}"
+            val updated =
+                attach(candidate, requireNotNull(event.seconds), requireNotNull(event.puffTimes))
+            val target = candidate.substringAfterLast(':')
+            outcome =
+                if (updated > 0) "attached to $target"
+                else "belongs to $target, which was deleted or already has draws"
         } else if (manual.none(record::matches)) {
             // 本体に残る履歴は実際の加熱なので数えます。重なる記録があるときだけ確認に回します。
             // 先に始まって続いている記録も重なりの対象なので、最長の加熱時間だけ前から探します。
@@ -183,6 +187,7 @@ interface Store {
             return "added as $verdict"
         }
         defer(PendingSession(event.id, event.device, event.time, state))
+        var outcome = "waiting, several device records are candidates"
         // 1組確定するたび、ほかの終了通知も候補が1件に絞れたか再判定します。
         while (true) {
             val (live, id) =
@@ -193,13 +198,21 @@ interface Store {
                 } ?: break
             link(SessionLink(live.id, id))
             resolved(live.id, id)
-            val archived = saved(id) ?: continue
+            val archived = saved(id)
             // 未編集の本体履歴にだけ、終了時の判定を反映します。
-            if (revision(id) != 1L) continue
+            val untouched = archived != null && revision(id) == 1L
+            if (live.id == event.id)
+                outcome =
+                    when {
+                        archived == null -> "matched with a deleted device record"
+                        !untouched -> "matched with an edited device record, left as it is"
+                        else -> "matched with the device record as $verdict"
+                    }
+            if (archived == null || !untouched) continue
             if (live.liveState == COUNTED) change(archived.copy(time = live.time, state = COUNTED))
             else if (archived.state == COUNTED) change(archived.copy(state = REVIEW))
         }
-        return "matched with the device record as $verdict"
+        return outcome
     }
 
     @Query("SELECT * FROM Event WHERE state=$REVIEW ORDER BY time")

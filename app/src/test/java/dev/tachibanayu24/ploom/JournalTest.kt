@@ -9,8 +9,8 @@ import org.junit.Test
 class JournalTest {
     private val start = ZonedDateTime.parse("2027-01-02T23:59:59.500+09:00")
 
-    private fun read(files: JournalFiles) =
-        ByteArrayOutputStream().also(files::export).toString()
+    private fun read(files: JournalFiles, today: ZonedDateTime = start) =
+        ByteArrayOutputStream().also { files.export(it, today.toLocalDate()) }.toString()
 
     @Test
     fun keepsLinesByDayInOrder() {
@@ -31,6 +31,7 @@ class JournalTest {
         files.append("new", start.plusDays(2))
         assertFalse("old" in read(files))
         assertTrue("kept" in read(files) && "new" in read(files))
+        assertEquals("", read(files, start.plusDays(9)))
     }
 
     @Test

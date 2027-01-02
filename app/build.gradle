@@ -14,7 +14,16 @@ android {
         versionName '0.1.0'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // 動作ログに、どの版が出力したかを残します。
-        def commit = providers.exec { commandLine 'git', 'rev-parse', '--short', 'HEAD' }.standardOutput.asText.get().trim()
+        def commit = 'unknown'
+        try {
+            def found = providers.exec {
+                commandLine 'git', 'rev-parse', '--short', 'HEAD'
+                ignoreExitValue = true
+            }.standardOutput.asText.get().trim()
+            if (found) commit = found
+        } catch (Exception ignored) {
+            // Git が無い環境やソースだけの配布でもビルドできるようにします。
+        }
         buildConfigField 'String', 'COMMIT', "\"${commit}\""
     }
     compileOptions {

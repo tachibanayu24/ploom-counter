@@ -24,11 +24,14 @@ internal class JournalFiles(
             runCatching { LocalDate.parse(f.name.removeSuffix(".log")) to f }.getOrNull()
         }
 
+    private fun prune(today: LocalDate) =
+        dated().forEach { (d, f) -> if (d <= today.minusDays(days)) f.delete() }
+
     fun append(text: String, at: ZonedDateTime) {
         val date = at.toLocalDate()
         if (date != day) {
             dir.mkdirs()
-            dated().forEach { (d, f) -> if (d <= date.minusDays(days)) f.delete() }
+            prune(date)
             day = date
         }
         // 同じ処理が繰り返された場合でも、端末の容量を使い切らないようにします。
@@ -36,7 +39,9 @@ internal class JournalFiles(
         if (target.length() < limit) target.appendText("${at.format(stamp)} $text\n")
     }
 
-    fun export(out: OutputStream) {
+    // 記録を止めていた間に期限を過ぎた分も、書き出す前に消します。
+    fun export(out: OutputStream, today: LocalDate) {
+        prune(today)
         for ((date, f) in dated().sortedBy { it.first }) {
             out.write("# $date\n".toByteArray())
             f.inputStream().use { it.copyTo(out) }
@@ -58,7 +63,7 @@ class Journal private constructor(dir: File) {
 
     fun export(out: OutputStream) {
         // 書き込み待ちの行を出し切ってから読みます。
-        writer.submit { files.export(out) }.get()
+        writer.submit { files.export(out, LocalDate.now()) }.get()
     }
 
     companion object {

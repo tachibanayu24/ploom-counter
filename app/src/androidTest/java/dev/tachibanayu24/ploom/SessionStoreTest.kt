@@ -79,7 +79,8 @@ class SessionStoreTest {
     fun deleteBeforeFirstArchive() = checkStore {
         add(listOf(live))
         delete(live)
-        recover(this@SessionStoreTest.history, 0)
+        val outcome = recover(this@SessionStoreTest.history, 0)
+        assertTrue("deleted" in outcome)
         assertTrue(history().first().isEmpty())
     }
 
@@ -151,7 +152,7 @@ class SessionStoreTest {
         recover(this@SessionStoreTest.history, 0)
         val corrected = history().first().single().copy(time = 55000, state = EXCLUDED)
         change(corrected)
-        finishLive(live, 401000)
+        assertTrue("edited" in finishLive(live, 401000))
         assertEquals(listOf(corrected), history().first())
     }
 
@@ -168,7 +169,7 @@ class SessionStoreTest {
         recover(first, 0)
         recover(second, 0)
         val completed = live.copy(id = "live:A:128000", time = 128000)
-        finishLive(completed, 429000)
+        assertTrue("waiting" in finishLive(completed, 429000))
         assertEquals(2, history().first().size)
         assertTrue(history().first().all { it.state == COUNTED })
         finishLive(
