@@ -270,7 +270,7 @@ fun Dashboard() {
             }
         }
         val list: @Composable () -> Unit = {
-            Records(entries, devices, zone, live.takeIf { day == today }) {
+            Records(entries, devices, zone, day, live) {
                 editingId = it.id
                 page = Page.EDIT
             }
@@ -424,10 +424,16 @@ private fun Records(
     entries: List<Event>,
     devices: List<Device>,
     zone: ZoneId,
+    day: LocalDate,
     live: Map<String, DeviceStatus>?,
     edit: (Event) -> Unit,
 ) {
-    val heating = live.orEmpty().filterValues { it.heating && it.since != null }
+    // 終了後の記録と同じく、開始した日の一覧に表示します。
+    val heating =
+        live.orEmpty().filterValues { status ->
+            status.heating &&
+                status.since?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } == day
+        }
     val review = entries.count { it.state == REVIEW }
     Row(
         Modifier.fillMaxWidth().padding(start = 5.dp, top = 16.dp, bottom = 8.dp),
@@ -528,6 +534,7 @@ private fun LiveRow(status: DeviceStatus, name: String, zone: ZoneId) {
                 infiniteRepeatable(tween(900), RepeatMode.Reverse),
                 label = "live",
             )
+    val started = Instant.ofEpochMilli(since).atZone(zone).format(clockFormat)
     val label =
         if (status.phase == Phase.WARMING) status.phase.label
         else "${status.phase.label} ${elapsed / 60}:${(elapsed % 60).toString().padStart(2, '0')}"
@@ -535,12 +542,12 @@ private fun LiveRow(status: DeviceStatus, name: String, zone: ZoneId) {
         Modifier.fillMaxWidth()
             .heightIn(min = 53.dp)
             .padding(horizontal = 6.dp, vertical = 7.dp)
-            .clearAndSetSemantics { contentDescription = "$name、${status.phase.label}" },
+            .clearAndSetSemantics { contentDescription = "$started、$name、$label" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(15.dp),
     ) {
         Text(
-            Instant.ofEpochMilli(since).atZone(zone).format(clockFormat),
+            started,
             fontSize = 19.sp,
             fontWeight = FontWeight.Medium,
         )
