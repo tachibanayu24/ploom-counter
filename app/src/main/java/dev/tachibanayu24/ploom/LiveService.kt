@@ -9,6 +9,8 @@ import androidx.glance.appwidget.updateAll
 import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @SuppressLint("MissingPermission")
 class LiveService : Service() {
@@ -104,17 +106,54 @@ class LiveService : Service() {
         private var seenHeader = false
         private var finish: Finish? = null
         private var firmware: String? = null
-        private val metadata = ArrayDeque(listOf(hardware, software))
+        private val operations = Mutex()
+        private var completion: CompletableDeferred<Boolean>? = null
+
+        // GATTはデバイスごとに同時に1件だけ開始できます。ビジーなら同じ要求を再試行します。
+        private suspend fun perform(
+            g: BluetoothGatt,
+            needed: () -> Boolean = { true },
+            start: () -> Boolean,
+        ) {
+            operations.withLock {
+                repeat(3) { attempt ->
+                    if (links[id] !== g || !needed()) return
+                    val done = CompletableDeferred<Boolean>()
+                    completion = done
+                    val launched =
+                        try {
+                            start()
+                        } catch (_: SecurityException) {
+                            stopSelf()
+                            return
+                        }
+                    val result = if (launched) withTimeoutOrNull(10000) { done.await() } else false
+                    completion = null
+                    if (result == true) return
+                    if (result == null) {
+                        if (links[id] === g) drop(id)
+                        return
+                    }
+                    if (attempt < 2) delay(500L shl attempt)
+                }
+            }
+        }
 
         // 許可するのは状態の再通知と最古の未取得履歴の読み出しだけです。
-        private fun request(g: BluetoothGatt, status: Boolean) {
+        private suspend fun request(g: BluetoothGatt, status: Boolean) {
             val c = g.services.firstNotNullOfOrNull { it.getCharacteristic(requests) } ?: return
             val data = byteArrayOf(2, (if (status) 0xe3 else 0xc1).toByte(), 0)
-            if (Build.VERSION.SDK_INT >= 33)
-                g.writeCharacteristic(c, data, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
-            else {
-                @Suppress("DEPRECATION")
-                c.setValue(data) && g.writeCharacteristic(c)
+            perform(g, { status || (!seenHeader && session.phase == Phase.READY) }) {
+                if (Build.VERSION.SDK_INT >= 33)
+                    g.writeCharacteristic(
+                        c,
+                        data,
+                        BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
+                    ) == BluetoothStatusCodes.SUCCESS
+                else {
+                    @Suppress("DEPRECATION")
+                    c.setValue(data) && g.writeCharacteristic(c)
+                }
             }
         }
 
@@ -142,11 +181,11 @@ class LiveService : Service() {
         }
 
         // 先に通知を購読して状態を要求し、完了後に機器情報を1項目ずつ読みます。
-        private fun readNext(g: BluetoothGatt) {
-            while (metadata.isNotEmpty()) {
-                val uuid = metadata.removeFirst()
+        private suspend fun readInfo(g: BluetoothGatt) {
+            for (uuid in listOf(hardware, software)) {
+                if (links[id] !== g) return
                 val c = g.services.firstNotNullOfOrNull { it.getCharacteristic(uuid) } ?: continue
-                if (g.readCharacteristic(c)) return
+                perform(g) { g.readCharacteristic(c) }
             }
         }
 
@@ -155,7 +194,10 @@ class LiveService : Service() {
             c: BluetoothGattCharacteristic,
             result: Int,
         ) {
-            scope.launch { if (g === links[id] && c.uuid == requests) readNext(g) }
+            scope.launch {
+                if (g === links[id] && c.uuid == requests)
+                    completion?.complete(result == BluetoothGatt.GATT_SUCCESS)
+            }
         }
 
         @Deprecated("Android 12")
@@ -183,7 +225,7 @@ class LiveService : Service() {
                     }
                     show(g)
                 }
-                readNext(g)
+                completion?.complete(result == BluetoothGatt.GATT_SUCCESS)
             }
         }
 
@@ -236,6 +278,7 @@ class LiveService : Service() {
                 if (result == BluetoothGatt.GATT_SUCCESS) {
                     show(g)
                     request(g, true)
+                    readInfo(g)
                 } else drop(id)
             }
         }
@@ -271,8 +314,7 @@ class LiveService : Service() {
                 if (recovered != null)
                     store.recover(recovered, settings().getLong("since", Long.MAX_VALUE))
                 if (event == null) return@launch
-                val overlap = overlaps(event, time, store.history().first())
-                store.add(listOf(if (overlap) event.copy(state = REVIEW) else event))
+                store.finishLive(event, time)
                 schedule(applicationContext)
                 Counter().updateAll(applicationContext)
                 Square().updateAll(applicationContext)

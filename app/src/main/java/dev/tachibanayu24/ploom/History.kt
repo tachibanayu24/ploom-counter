@@ -92,15 +92,34 @@ interface Store {
     @Transaction
     suspend fun recover(record: Recovered, since: Long) {
         val event = record.event
+        if (event.time < since || revision(event.id) != null) return
         val near = during(event.time - 30000, event.time + record.duration + 30000)
         val existing = record.target(near)
         if (existing != null && existing.puffTimes == null) {
             attach(existing.id, requireNotNull(event.seconds), requireNotNull(event.puffTimes))
         }
-        if (event.time < since || revision(event.id) != null) return
         if (near.none(record::matches)) insert(listOf(event))
         // 既存の記録との照合結果も残し、再受信時に削除・訂正済みの履歴を復活させません。
         enqueue(Delivery(event.id, 1, null, false))
+    }
+
+    // ライブ通知と本体履歴は別々に届きます。先に届いた履歴が未確認なら同じ行を確定します。
+    @Transaction
+    suspend fun finishLive(event: Event, end: Long) {
+        if (revision(event.id) != null) return
+        val near = during(event.time - 30000, maxOf(end, event.time + 30000))
+        val archived =
+            near.singleOrNull {
+                it.id.startsWith("ble:aura:") &&
+                    it.device == event.device &&
+                    kotlin.math.abs(it.time - event.time) <= 30000
+            }
+        val state = if (overlaps(event, end, near)) REVIEW else event.state
+        if (archived == null) {
+            add(listOf(event.copy(state = state)))
+        } else if (archived.state == REVIEW && revision(archived.id) == 1L && state == COUNTED) {
+            change(archived.copy(time = event.time, state = COUNTED))
+        }
     }
 
     @Transaction
