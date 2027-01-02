@@ -1,123 +1,126 @@
-<p align="center"><img src="docs/widgets.png" width="400" alt="Ploom Counterのアイコンと正方形・横長のウィジェット"></p>
+<p align="center"><img src="docs/widgets.png" width="400" alt="Ploom Counter icon, square widget and wide widget showing 6 sticks out of 15"></p>
 <h1 align="center">Ploom Counter</h1>
 <p align="center">
-  <strong>複数のPloom AURAで吸った本数をまとめて記録します。</strong><br>
-  ホーム画面で今日の本数と時間帯を、アプリで1週間の推移とデバイスごとの電池残量を確認できます。
+  <strong>Track how many sticks you use across multiple Ploom AURA devices.</strong><br>
+  See today's total and hourly heatmap on your Android home screen.<br>
+  Open the app for a seven-day chart, battery levels and puff times for each session.
 </p>
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT"></a>
-  <img src="https://img.shields.io/badge/Android-12%2B-3DDC84" alt="Android 12以降">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/Android-12%2B-3DDC84" alt="Android 12 or later">
 </p>
 
 <p align="center">
-  <img src="docs/counter.png" width="280" alt="日別の本数と上限、3台の電池残量と記録">
-  <img src="docs/dark.png" width="280" alt="ダークモードのホーム">
+  <img src="docs/counter.png" width="280" alt="Daily total, seven-day chart, three devices and recent sessions">
+  <img src="docs/dark.png" width="280" alt="The home screen in dark mode">
 </p>
 
-## 使い始める
+## Getting started
 
-Android 12以降で利用できます。[ビルド手順](#ビルド)に従ってインストールしてください。手動で記録する場合はホームの **＋** から時刻とデバイスを選びます。デバイスは省略できます。
+[Build and install the app](#build) on Android 12 or later. The interface is in Japanese. To log a stick manually, tap **＋**, choose a time and optionally select a device. Manual logging works without Bluetooth.
 
-### 自動記録を設定する（ベータ）
+### Automatic recording (beta)
 
-1. 初回だけMy Ploomで使う本体を1台ずつペアリングします。
-2. Ploom Counterで「デバイスを登録」か「設定 → デバイス」を開きます。「近くのPloomを検索」をタップして「付近のデバイス」を許可します。
-3. 本体を選びます。複数台見つかったら「まとめて登録」を使えます。
-4. 「自動記録」をオンにします。ホームで本体名の横に緑の点が付いたら接続中です。
+1. Pair each AURA once in My Ploom.
+2. In Ploom Counter, tap **Register a device** (デバイスを登録) or open **Settings → Devices** (設定 → デバイス).
+3. Tap **Find nearby Ploom devices** (近くのPloomを検索) and grant Nearby devices access. Select a device or use **Register all** (まとめて登録).
+4. Turn on **Automatic recording** (自動記録). A green dot next to a device name indicates a connection.
 
-以降はフォアグラウンドサービスが各デバイスに再接続するので、毎回アプリを開く必要はありません。スマホの再起動やアプリの更新後も再開を試みます。「自動記録 停止中」と表示されたら「デバイス」から「自動記録を再開」を選んでください。
+A foreground service listens for session events and reconnects to each registered device. You can leave the app closed. After a reboot or app update, the service tries to resume automatically. If the app shows **Recording stopped** (自動記録 停止中), open Devices and tap **Resume automatic recording** (自動記録を再開).
 
-**スマホと離れている間の記録は欠けることがあります。** 「未接続」の間はリアルタイムの通知を受け取れません。再接続後に取得できた本体履歴のうち、対応する記録が見つからないものは「要確認」に表示します。確認するまで本数に含めません。
+**Sessions can be missed while the phone is out of range.** A disconnected device (未接続) cannot send live updates. The app can recover some sessions after reconnecting. Unmatched records appear under **Needs review** (要確認) and stay out of the count until you confirm them.
 
-## ウィジェット
+## Home screen widgets
 
-<p align="center"><img src="docs/hourly.png" width="380" alt="当日の本数、上限、前回の時刻と0時から24時までのヒートマップ"></p>
+<p align="center"><img src="docs/hourly.png" width="380" alt="Wide widget showing 6 sticks, a limit of 15, the last session at 10:37 and 24 hourly cells"></p>
 
-横長は当日分だけを表示します。左端が0時台で右端が23時台です。1マスが1時間を表し、各時間帯の本数が1本、2本、3本、4本以上と増えるほどミント色が明るくなります。「前回」はその日に集計した最後の記録時刻です。幅が狭いときは表示を簡略化します。
+The **wide widget** shows today's count across all devices. Each cell represents one hour, from midnight on the left to 11 pm on the right. Brighter shades of mint mean 1, 2, 3 or 4+ sticks in that hour. The time on the right (前回) is the most recent counted session today. For live sessions, this is when the device finished preheating. Manual entries and corrections use the time you select. Narrow layouts omit labels as needed.
 
-正方形は本数を中央に表示し、上限を設定したときだけ外周に進捗を表示します。[上限を設定していない場合の表示](docs/widgets-no-limit.png)も確認できます。
+The **square widget** shows the count inside a rounded tile. Set a daily limit to add a progress arc. [See both widgets without a limit](docs/widgets-no-limit.png).
 
-どちらもスマホのタイムゾーンで日付を区切ります。「要確認」と「集計から除外」の記録は入りません。日付が変わった直後はAndroidの更新が遅れることがあります。
+Both widgets use the phone's local time and omit excluded entries and sessions awaiting review. Android may delay the refresh at midnight.
 
-## アプリで見られるもの
+## In the app
 
-- ホームの棒グラフは7日分です。棒か日付をタップするとその日の記録に移動します。「今日」で戻ります。[大画面](docs/fold.png)では集計と履歴を左右に並べます。
-- 本数か旗をタップすると1日の上限を設定できます。上限の80%と100%で本数の色が変わります。上限に達しても本体の加熱はロックしません。
-- 本体をタップすると電池残量の取得時刻、バッテリーの状態、ファームウェアと選択日の本数が分かります。電池残量に「前回」と付いているときは保存済みの値です。
-- 記録をタップすると使用時間、吸引回数、吸引のタイミングを確認できます。時刻の訂正、「集計に含める」「集計から除外」、削除もここで行います。
+- **History.** Tap a bar in the seven-day chart or select a date to browse earlier entries. Tap **Today** (今日) to return. [Larger screens](docs/fold.png) show the summary and history side by side.
+- **Daily limit.** Tap the count or flag to set a limit. The count changes color at 80% and 100%. The limit only affects the display. The app never locks the device.
+- **Devices.** Compare battery levels on the home screen. A reading marked 前回 is the last known level. Tap a device for the reading time, battery health, firmware, nickname and stick count for the selected day.
+- **Sessions.** Tap an entry to see its duration, puff count and puff times. You can correct the time, include a session (集計に含める), exclude a false start (集計から除外) or delete the entry.
 
 <p align="center">
-  <img src="docs/devices.png" width="265" alt="各デバイスの電池残量と詳細">
-  <img src="docs/session.png" width="265" alt="1本ごとの使用時間と吸引のタイミング">
+  <img src="docs/devices.png" width="265" alt="Device details and battery readings">
+  <img src="docs/session.png" width="265" alt="Duration and puff timing for one session">
 </p>
 
-### 何を1本と数えるか
+## How counting works
 
-予熱開始から90秒以内に加熱準備が完了し、そこから終了までが290〜310秒で加熱の進行を2回以上受け取った場合に1本と数えます。ふたの開閉や充電だけでは増えません。短い使用や重複の可能性がある記録は「要確認」になります。終了通知が届かないと記録が残らないことがあります。
+The app uses the heating cycle to infer when a stick was used. A live session counts automatically when the device reaches the ready state within 90 seconds of starting preheat, stays ready for 290–310 seconds and reports at least two advances in heating progress. Opening the cover or plugging in a charger alone never adds a stick.
 
-この判定は加熱サイクルに基づきます。スティックを逆に挿しても最後まで加熱が続けば1本と判定する場合があります。使用モードによっては正常に終了しても「要確認」になります。
+Short cycles and possible duplicates go to review. A missing end event can leave a session unrecorded. A full cycle can still count if the stick was inserted backwards. Other heating modes may require manual confirmation.
 
-吸引回数は本体履歴に含まれる最大25個の時刻のうち、0以外の値を数えます。実測では手で数えた17回に対して本体の記録は15回でした。「吸引 未取得」は吸引時刻のデータが届いていない状態です。
+Puff counts come from the nonzero time offsets in a complete device record. In one comparison, a hand tally of 17 puffs corresponded to 15 recorded offsets. **Puff data unavailable** (吸引 未取得) means the app has no timing data for that entry.
 
-### スマホと離れたときの履歴
+### Recovery after disconnection
 
-接続時に状態を問い合わせ、本体が待機中なら未取得のうち最も古い履歴を要求します。本体の履歴を消して次へ進める操作は行いません。My Ploomの同期中に追加の履歴を取得できる場合があります。
+After reconnecting, the app requests status and can ask an idle device for its oldest outstanding session. It never erases device records to advance the queue. More records may arrive while My Ploom syncs.
 
-本体時計から開始時刻を推定できる完全な履歴のうち、自動記録の有効化後かつ直近24時間分を照合します。同じ本体で開始時刻の差が30秒以内の候補が1件だけなら吸引データを補います。候補が複数ある場合は対応付けを保留します。
+The app uses the device clock to estimate start times. It considers complete records from the past 24 hours that started after you enabled automatic recording. It attaches puff times only when it finds one matching entry on the same device within 30 seconds of the start. Ambiguous matches wait for more evidence. [Clock assumptions and duplicate handling](docs/bluetooth.md#time-and-duplicates)
 
-## データの保存と書き出し
+## Data and export
 
-記録はスマホに保存されます。アンインストールすると端末内の記録は消えます。[設定](docs/settings.png)からCSVかJSONに書き出せます。時刻はUTC、デバイスは登録名です。集計状態、使用秒数、吸引回数、開始から各吸引までの秒数も含みます。未取得の値は空欄です。Bluetoothアドレスは出力しません。
+The app stores records locally. Uninstalling removes local records. From [Settings](docs/settings.png), export CSV or JSON with UTC timestamps, device nicknames, count status, duration in seconds, puff count and comma-separated puff offsets in seconds. Missing values are blank. Exports omit Bluetooth addresses.
 
-### Logbook連携（任意）
+### Optional Logbook sync
 
-初期設定ではオフです。自分で管理する[Logbook](https://github.com/tachibanayu24/google-health-sidecar)に `0022_smoking.sql` を適用し、Web Workerの `SMOKING_WRITE_TOKEN` に32バイトの乱数を16進表記で設定します。Ploom Counterの「設定 → Logbook」にHTTPSのオリジンと同じ書き込み用トークンを入力します。トークンはバックアップ対象外のアプリ専用領域に保存します。
+Sync is off by default. On your own [Logbook](https://github.com/tachibanayu24/google-health-sidecar) server, apply `0022_smoking.sql` and set the web worker's `SMOKING_WRITE_TOKEN` to a dedicated 32-byte random secret encoded as hex. Under **Settings → Logbook**, enter the HTTPS origin and the same write-only token. The app stores the token in private storage excluded from backup.
 
-連携すると過去の分も送信します。保存や訂正のたびにWorkManagerに同期を登録し、オンラインのときに未送信分を再試行します。定期実行の間隔は15分ですが実行時刻はAndroidが決めます。「今すぐ同期」でも再試行できます。連携を解除すると以降の送信が止まり、送信済みの記録はLogbookに残ります。
+Linking includes existing entries. WorkManager queues each change immediately and schedules retries for unsent records when online. The periodic job uses a 15-minute interval. Android controls the exact timing. Tap **Sync now** (今すぐ同期) to request another attempt. Disconnecting stops future sync and leaves existing server data intact.
 
-`POST /api/smoking/sync` で送るのはハッシュ化した記録ID、リビジョン、UTCの秒単位の時刻だけです。除外や削除は時刻を `null` にして伝えます。吸引、使用時間、電池残量、Bluetoothの通信内容、アドレスと登録名は送りません。Logbookは日本時間で日付を区切ります。
+Each record sent to `POST /api/smoking/sync` contains a hashed event ID, a revision and a UTC timestamp in seconds. A `null` timestamp retracts a record. Puff data, duration, battery readings, raw Bluetooth frames, addresses and nicknames stay on the phone. Logbook groups days in Japan time.
 
 ## AURA Bluetooth observations
 
-日本版Ploom AURA 3台でBluetoothのソフトウェアリビジョン（`2A28`）はすべて `M1.0014_G4` でした。Android 17のMy Ploom 1.1.11では「… → Ploomデバイス詳細 → ファームウェアバージョン」に `M1.0014` と表示されます。以前の本体履歴には別のファームウェアで記録されたものが含まれる可能性があります。
+Three Japanese Ploom AURA devices reported software revision `M1.0014_G4` over Bluetooth (`2A28`). My Ploom 1.1.11 on Android 17 displayed `M1.0014` under **… → Ploomデバイス詳細 → ファームウェアバージョン**. Older stored sessions may come from other firmware.
 
-本体からのデータはBLEの **GATT Indication** で届きます。受信するCharacteristicは `53654012-a391-4a65-83fa-bc58084aca28` です。1本分の履歴は `36` から `3A` までの5フレームで、**20 + 20 + 20 + 16 + 20 = 96バイト**でした。これはCharacteristicの値の合計です。Bluetoothの通信ヘッダーは含みません。
+The devices sent **BLE GATT indications** on characteristic `53654012-a391-4a65-83fa-bc58084aca28`. Each frame starts with a one-byte remaining length and a one-byte type. The byte counts below include those two bytes and exclude Bluetooth transport headers.
 
-各フレームの先頭は残りの長さと種類が1バイトずつです。`37`～`39` の先頭2バイトずつを除いた計50バイトが吸引時刻の欄です。2バイトのリトルエンディアンで開始からの秒数が9個、9個、7個と並びます。途中にも0が入ることがあります。手で時刻を記録した17回のうち3〜16回目は本体の14個の値と2秒以内の差で一致しました。
+**One stored session occupied 96 bytes across five frames** (`36`–`3A`, 20 + 20 + 20 + 16 + 20 bytes). Individual fields are much smaller. The battery percentage occupies one byte. Each puff offset occupies two bytes.
 
-以下は2回の通信記録と[ploom-rs](https://github.com/buttovvskiii/ploom-rs/blob/main/docs/PROTOCOL.md)、[My Ploom Lite](https://github.com/Va1kyrie666/myploom-lite/blob/main/h5/aura.mjs)を照合した独自の解釈です。メーカーの公開仕様ではありません。種類は16進数、長さは先頭の2バイトを含みます。
+Frames `37`–`39` contain 50 bytes of puff offsets in groups of 9, 9 and 7. Each unsigned little-endian value gives seconds from the start of the session. A zero can appear before a valid offset. In a timed comparison, 14 consecutive offsets matched hand-timed puffs 3 through 16 within two seconds.
 
-| 種類 | バイト数 | 観測結果と解釈 |
+The table summarizes two captures and draws on [ploom-rs](https://github.com/buttovvskiii/ploom-rs/blob/main/docs/PROTOCOL.md) and [My Ploom Lite](https://github.com/Va1kyrie666/myploom-lite/blob/main/h5/aura.mjs). These are independent observations. Some fields remain tentative.
+
+| Type (hex) | Bytes | Meaning and evidence |
 |---|---:|---|
-| `30` | 17 | 状態の応答です。データ先頭の4バイトは本体時計の秒カウンターと推定しています。 |
-| `31` | 5 | 状態変化です。開蓋時に `01`、予熱時に `02`、準備完了時に `04`、充電時に `08` を観測しました。待機の `00` はふたを閉じる前にも届きます。 |
-| `33` | 3 | 先行実装ではバッテリーの健全度です。充電残量とは別の値です。 |
-| `34` | 7 | 充電中に先頭の値が84から85に変わり、次の残量通知と一致しました。 |
-| `35` | 6 | 本体に残っている使用履歴と充電履歴の件数とみられます。5件と2件の通知の後にそれぞれ同数の履歴が届きました。 |
-| `36` | 20 | 使用履歴の先頭です。開始カウンター、継続秒数、フラグ、連番とみられる値があります。 |
-| `37`、`38`、`39` | 20、20、16 | 吸引時刻が最大25個入ります。 |
-| `3A` | 20 | 使用時の測定値とみられます。先行実装には電力量や電圧の解釈がありますが単位は未確認です。 |
-| `3B`、`40` | 20、16 | 充電の開始・終了カウンターと残量などです。実測約27秒の充電と履歴の27秒が一致しました。 |
-| `3C` | 4 | 電池残量です。85という値がMy Ploomの85%表示と一致しました。 |
-| `9F` | 13 | 状態応答の一部です。各フィールドの意味は未解明です。 |
-| `F0` | 3 | 加熱の進行を示すとみられます。吸い方の異なる2回でも1〜8の各段階の時刻差は最大28ミリ秒でした。吸引回数には使いません。 |
-| `F2` | 12〜20 | 複数に分割された診断情報とみられます。サブタイプごとの詳細は未解明です。 |
+| `30` | 17 | Status. The first four payload bytes appear to be a device clock in seconds. |
+| `31` | 5 | State change. Opening the cover coincided with `01`, preheat with `02`, ready with `04` and charging with `08`. Standby `00` can precede closing the cover. |
+| `33` | 3 | Both community implementations interpret this as battery health. |
+| `34` | 7 | Charging report. The first payload byte rose from 84 to 85, matching the next battery level report. |
+| `35` | 6 | Outstanding session and charge counts. One report of 5 and 2 was followed by exactly five session records and two charge records. |
+| `36` | 20 | Session header with a start counter, duration, flags and a possible sequence number. |
+| `37`, `38`, `39` | 20, 20, 16 | Up to 25 puff offsets in seconds. |
+| `3A` | 20 | Session measurements. ploom-rs suggests energy and voltage fields. Units remain unverified. |
+| `3B`, `40` | 20, 16 | Charge interval, levels and metadata. A live 27-second interval matched a stored 27-second interval. |
+| `3C` | 4 | Battery percentage. The observed value 85 matched My Ploom. |
+| `9F` | 13 | Part of the status response. Payload meaning remains unknown. |
+| `F0` | 3 | Likely heating progress. Steps 1–8 occurred within 28 ms of their corresponding times across two cycles with different puff patterns. The app excludes these events from puff counts. |
+| `F2` | 12–20 | Likely multipart diagnostics. Field meanings vary by subtype. |
 
-[バイト位置、時刻の推定方法、例外と検証手順](docs/bluetooth.md#record-layout)
+[Field offsets, exceptions and verification](docs/bluetooth.md#record-layout)
 
-## ビルド
+## Build
 
-JDK 17とAndroid SDK 35を用意します。標準ビルドでは本体色に合わせたイラストを使います。画面例と同じ製品写真を使う場合はビルド前に `./scripts/fetch-aura-images.sh` を実行します。[CLUB JT公式ストア](https://shop.clubjt.jp/online/ProductDetail.aspx?pcd=P651L12)からWebPを5枚取得し、SHA-256で照合します。写真はGitの管理対象外です。アプリの実行時に画像のダウンロードはありません。
+Use JDK 17, Android SDK 35 and the included Gradle wrapper. The default build uses illustrations in the detected device colors. For the product photos shown in the screenshots, run `./scripts/fetch-aura-images.sh` before building. This optional script downloads five WebP files from the [official CLUB JT store](https://shop.clubjt.jp/online/ProductDetail.aspx?pcd=P651L12) and verifies their SHA-256 digests. The files stay outside Git. The app makes no image requests at runtime.
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-動作を試す場合は[GitHub Actions](https://github.com/tachibanayu24/ploom-counter/actions/workflows/android.yml)の成功した実行から `ploom-counter-debug` をダウンロードして展開できます。実行ごとに署名が変わることがあるので、記録を維持して更新する場合は同じ署名鍵でローカルビルドを続けてください。
+For a quick trial, download and unpack the `ploom-counter-debug` artifact from a successful [GitHub Actions run](https://github.com/tachibanayu24/ploom-counter/actions/workflows/android.yml). Signing keys can differ between runs. To keep local history across updates, build with the same signing key each time.
 
-エミュレーターで `./gradlew :app:connectedDebugAndroidTest` を実行すると、終了通知と本体履歴が届く順序や訂正・削除を含むRoomのテストが動きます。公開しているテストと画面例はすべてサンプルデータです。調査用の[BLEプローブ](docs/bluetooth.md)は別アプリです。
+Run `./gradlew :app:connectedDebugAndroidTest` with an emulator to test Room transactions, event ordering, edits and deletions. Tests and screenshots use synthetic data. The separate [BLE probe](docs/bluetooth.md) is for development.
 
-## ライセンス
+## License
 
-[MIT](LICENSE)。製品写真の権利は各権利者に帰属し、MITライセンスの対象外です。PloomとMy Ploomは各権利者の商標です。本アプリは日本たばこ産業株式会社と関係のない非公式アプリです。
+[MIT](LICENSE). Product photos belong to their respective owners and are excluded from the MIT license. Ploom and My Ploom are trademarks of their respective owners. This independent project is unaffiliated with Japan Tobacco.
