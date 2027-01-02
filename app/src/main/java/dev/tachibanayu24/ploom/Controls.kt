@@ -124,6 +124,7 @@ fun EditPanel(
 ) {
     val time = Instant.ofEpochMilli(event.time).atZone(zone)
     var deleting by rememberSaveable { mutableStateOf(false) }
+    var excluding by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     Panel("${time.toLocalDate().title()}　${time.format(clockFormat)}", close) {
         val source = if (event.automatic) "自動記録" else "手動記録"
@@ -145,7 +146,7 @@ fun EditPanel(
         if (event.state != COUNTED)
             Option(Glyph.CheckCircle, "集計に含める") { change(event.copy(state = COUNTED)) }
         if (event.state != EXCLUDED)
-            Option(Glyph.RemoveCircleOutline, "集計から除外") { change(event.copy(state = EXCLUDED)) }
+            Option(Glyph.RemoveCircleOutline, "集計から除外") { excluding = true }
         Rule()
         Option(Glyph.DeleteOutline, "削除", tint = palette.error) { deleting = true }
     }
@@ -155,5 +156,16 @@ fun EditPanel(
             title = { Text("${time.format(clockFormat)}の記録を削除しますか？") },
             confirmButton = { TextButton(remove) { Text("削除", color = palette.error) } },
             dismissButton = { TextButton({ deleting = false }) { Text("キャンセル") } },
+        )
+    if (excluding)
+        AlertDialog(
+            onDismissRequest = { excluding = false },
+            title = { Text("${time.format(clockFormat)}の記録を集計から除外しますか？") },
+            confirmButton = {
+                TextButton({ change(event.copy(state = EXCLUDED)) }) {
+                    Text("除外", color = palette.error)
+                }
+            },
+            dismissButton = { TextButton({ excluding = false }) { Text("キャンセル") } },
         )
 }

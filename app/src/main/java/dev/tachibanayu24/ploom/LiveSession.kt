@@ -16,6 +16,10 @@ class LiveSession(private val device: String) {
     var health: Int? = null
         private set
 
+    // 加熱中だけ、その段階が始まった時刻を返します。
+    val since: Long?
+        get() = start ?: preheat
+
     val phase: Phase
         get() =
             when {
@@ -80,7 +84,7 @@ class LiveSession(private val device: String) {
 enum class Phase(val label: String) {
     READY("接続中"),
     WARMING("予熱中"),
-    ACTIVE("記録中"),
+    ACTIVE("喫煙中"),
     CHARGING("充電中"),
 }
 
@@ -98,4 +102,8 @@ data class DeviceStatus(
     val health: Int? = null,
     val finish: Finish? = null,
     val firmware: String? = null,
-)
+    val since: Long? = null,
+) {
+    val heating
+        get() = phase == Phase.WARMING || phase == Phase.ACTIVE
+}

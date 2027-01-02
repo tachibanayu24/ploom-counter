@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -20,6 +21,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -268,7 +270,7 @@ fun Dashboard() {
             }
         }
         val list: @Composable () -> Unit = {
-            Records(entries, devices, zone) {
+            Records(entries, devices, zone, day, live) {
                 editingId = it.id
                 page = Page.EDIT
             }
@@ -422,8 +424,16 @@ private fun Records(
     entries: List<Event>,
     devices: List<Device>,
     zone: ZoneId,
+    day: LocalDate,
+    live: Map<String, DeviceStatus>?,
     edit: (Event) -> Unit,
 ) {
+    // 終了後の記録と同じく、開始した日の一覧に表示します。
+    val heating =
+        live.orEmpty().filterValues { status ->
+            status.heating &&
+                status.since?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } == day
+        }
     val review = entries.count { it.state == REVIEW }
     Row(
         Modifier.fillMaxWidth().padding(start = 5.dp, top = 16.dp, bottom = 8.dp),
@@ -438,7 +448,10 @@ private fun Records(
                 fontSize = 14.sp,
             )
     }
-    if (entries.isEmpty()) {
+    heating.forEach { (id, status) ->
+        LiveRow(status, devices.firstOrNull { it.id == id }?.name ?: "Ploom", zone)
+    }
+    if (entries.isEmpty() && heating.isEmpty()) {
         Box(
             Modifier.fillMaxWidth().padding(vertical = 42.dp),
             contentAlignment = Alignment.Center,
@@ -498,6 +511,60 @@ private fun Records(
                         else -> Icon(Glyph.Bluetooth, "自動記録", Modifier.size(18.dp), tint = dim)
                     }
             }
+        }
+    }
+}
+
+// 加熱中のセッションです。終了すると通常の記録の行に置き換わります。
+@Composable
+private fun LiveRow(status: DeviceStatus, name: String, zone: ZoneId) {
+    val since = status.since ?: return
+    val elapsed by
+        produceState(0L, since) {
+            while (true) {
+                value = ((System.currentTimeMillis() - since) / 1000).coerceAtLeast(0)
+                delay(1000)
+            }
+        }
+    val pulse by
+        rememberInfiniteTransition(label = "live")
+            .animateFloat(
+                1f,
+                .25f,
+                infiniteRepeatable(tween(900), RepeatMode.Reverse),
+                label = "live",
+            )
+    val started = Instant.ofEpochMilli(since).atZone(zone).format(clockFormat)
+    val label =
+        if (status.phase == Phase.WARMING) status.phase.label
+        else "${status.phase.label} ${elapsed / 60}:${(elapsed % 60).toString().padStart(2, '0')}"
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 53.dp)
+            .padding(horizontal = 6.dp, vertical = 7.dp)
+            .clearAndSetSemantics { contentDescription = "$started、$name、$label" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(15.dp),
+    ) {
+        Text(
+            started,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Text(
+            name,
+            Modifier.weight(1f),
+            color = dim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontSize = 15.sp,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Spacer(Modifier.size(7.dp).background(accent.copy(alpha = pulse), CircleShape))
+            Text(label, color = accent, fontSize = 14.sp)
         }
     }
 }

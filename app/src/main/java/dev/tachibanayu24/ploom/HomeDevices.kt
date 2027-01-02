@@ -1,6 +1,7 @@
 package dev.tachibanayu24.ploom
 
 import android.bluetooth.BluetoothAdapter
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -63,7 +64,7 @@ private fun DeviceTile(d: Device, status: DeviceStatus?, open: () -> Unit) {
         when {
             status == null -> if (level == null) "未接続" else "前回"
             !current && level != null -> "前回"
-            status.phase == Phase.READY -> null
+            status.phase == Phase.READY || status.heating -> null
             else -> phase
         }
     val color =
@@ -106,7 +107,10 @@ private fun DeviceTile(d: Device, status: DeviceStatus?, open: () -> Unit) {
             )
         }
         Spacer(Modifier.height(5.dp))
-        Portrait(status?.finish ?: saved.finish, 89.dp, 9f)
+        Box(contentAlignment = Alignment.Center) {
+            if (status?.heating == true) Ripple(Modifier.matchParentSize())
+            Portrait(status?.finish ?: saved.finish, 89.dp, 9f)
+        }
         Spacer(Modifier.height(5.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -121,6 +125,30 @@ private fun DeviceTile(d: Device, status: DeviceStatus?, open: () -> Unit) {
             )
         }
         if (state != null) Text(state, color = if (current) accent else dim, fontSize = 12.sp)
+    }
+}
+
+// 加熱中のデバイスから輪が広がります。
+@Composable
+private fun Ripple(modifier: Modifier) {
+    val ink = accent
+    val motion = rememberInfiniteTransition(label = "ripple")
+    val progress by
+        motion.animateFloat(
+            0f,
+            1f,
+            infiniteRepeatable(tween(2400, easing = LinearEasing)),
+            label = "ripple",
+        )
+    Canvas(modifier) {
+        for (ring in 0..2) {
+            val t = (progress + ring / 3f) % 1f
+            drawCircle(
+                ink.copy(alpha = .6f * (1f - t)),
+                size.minDimension * (.26f + .56f * t),
+                style = Stroke(2.dp.toPx()),
+            )
+        }
     }
 }
 
