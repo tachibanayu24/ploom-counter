@@ -154,7 +154,9 @@ interface Store {
             attach(candidate, requireNotNull(event.seconds), requireNotNull(event.puffTimes))
         } else if (manual.none(record::matches)) {
             // 本体に残る履歴は実際の加熱なので数えます。重なる記録があるときだけ確認に回します。
-            val state = if (duplicated(event, near)) REVIEW else COUNTED
+            // 先に始まって続いている記録も重なりの対象なので、最長の加熱時間だけ前から探します。
+            val running = during(event.time - 600000, event.time + record.duration)
+            val state = if (duplicated(event, running)) REVIEW else COUNTED
             insert(listOf(event.copy(state = state)))
             defer(PendingSession(event.id, event.device, event.time))
             if (state == COUNTED) {
