@@ -28,7 +28,7 @@
 
 A foreground service listens for session events and reconnects to each registered device. You can leave the app closed. After a reboot or app update, the service tries to resume automatically. If the app shows **Recording stopped** (自動記録 停止中), open Devices and tap **Resume automatic recording** (自動記録を再開).
 
-**Sessions can be missed while the phone is out of range.** A disconnected device (未接続) cannot send live updates. The app can recover some sessions after reconnecting. Unmatched records appear under **Needs review** (要確認) and stay out of the count until you confirm them.
+**Sessions can be missed while the phone is out of range.** A disconnected device (未接続) cannot send live updates. After reconnecting, the app can recover only the oldest session the device still holds, and it counts that session.
 
 ## Home screen widgets
 
